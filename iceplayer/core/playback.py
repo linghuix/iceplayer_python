@@ -7,7 +7,7 @@ through Qt signals.
 from PySide6.QtCore import QObject, QTimer, QUrl, Signal
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 
-FADE_STEP = 0.035        # volume drop per 10 ms tick when pausing (~0.3 s from full volume)
+FADE_STEP = 0.01        # volume drop per 10 ms tick when pausing (~1 s from full volume)
 FADE_INTERVAL_MS = 10
 
 
@@ -49,8 +49,8 @@ class PlaybackController(QObject):
         self.media = QMediaPlayer(self)
         self.media.setAudioOutput(self.audio)
         # Qt sends these as 64-bit numbers; forward them as plain ints.
-        self.media.positionChanged.connect(lambda ms: self.position_changed.emit(int(ms)))
-        self.media.durationChanged.connect(lambda ms: self.duration_changed.emit(int(ms)))
+        self.media.positionChanged.connect(lambda milliseconds: self.position_changed.emit(int(milliseconds)))
+        self.media.durationChanged.connect(lambda milliseconds: self.duration_changed.emit(int(milliseconds)))
         self.media.playbackStateChanged.connect(
             lambda state: self.playing_changed.emit(state == QMediaPlayer.PlayingState))
         self.media.mediaStatusChanged.connect(self._on_media_status)
@@ -76,7 +76,7 @@ class PlaybackController(QObject):
         self.media.play()
 
     def pause_with_fade(self):
-        """Fade the volume out over ~0.3 s, then pause (the C++ version did this with
+        """Fade the volume out over ~1 s, then pause (the C++ version did this with
         Sleep()). Ignored if not playing or already fading."""
         if self.is_playing() and not self._fade_timer.isActive():
             self._fade_timer.start()
@@ -170,12 +170,12 @@ class PlaybackController(QObject):
     def _fade_step(self):
         """Fade timer callback (every 10 ms): lower the volume a little; at zero, pause
         and restore the user's volume."""
-        v = self.audio.volume() - FADE_STEP
-        if v <= 0:
-            self.media.pause()
-            self._stop_fade()
+        new_volume = self.audio.volume() - FADE_STEP
+        if new_volume <= 0:
+            self.media.pause()      # pause first, while silent ...
+            self._stop_fade()       # ... then restore the user volume (no loud blip)
         else:
-            self.audio.setVolume(v)
+            self.audio.setVolume(new_volume)
 
     def _stop_fade(self):
         """Cancel a running fade and set the audio back to the user volume."""

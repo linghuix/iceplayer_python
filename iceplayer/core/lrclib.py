@@ -68,28 +68,28 @@ def pick_lyrics(results: list, duration_ms: int = 0, max_diff_ms: int = 0) -> st
         decides), or None if no (acceptable) result has timed lyrics. Untimed
         ``plainLyrics`` are ignored: the lyric bar needs times.
     """
-    timed = [r for r in results if isinstance(r, dict)
-             and isinstance(r.get("syncedLyrics"), str) and parse_lrc(r["syncedLyrics"])]
+    timed = [result for result in results if isinstance(result, dict)
+             and isinstance(result.get("syncedLyrics"), str) and parse_lrc(result["syncedLyrics"])]
     log.info("[歌词] %d 个结果，其中 %d 个带时间轴", len(results), len(timed))
-    for i, r in enumerate(results[:LOG_RESULTS], 1):
-        if isinstance(r, dict):
-            log.info("[歌词]   %d. id=%s  %s - %s  《%s》  %s 秒  %s", i, r.get("id"),
-                     r.get("artistName"), r.get("trackName"), r.get("albumName"),
-                     r.get("duration"), "带时间轴" if r in timed else "无时间轴")
+    for i, result in enumerate(results[:LOG_RESULTS], 1):
+        if isinstance(result, dict):
+            log.info("[歌词]   %d. id=%s  %s - %s  《%s》  %s 秒  %s", i, result.get("id"),
+                     result.get("artistName"), result.get("trackName"), result.get("albumName"),
+                     result.get("duration"), "带时间轴" if result in timed else "无时间轴")
     if len(results) > LOG_RESULTS:
         log.info("[歌词]   ... 还有 %d 个", len(results) - LOG_RESULTS)
     if not timed:
         return None
 
-    def distance(r):
+    def distance(result):
         try:
-            return abs(float(r.get("duration") or 0) * 1000 - duration_ms)
+            return abs(float(result.get("duration") or 0) * 1000 - duration_ms)
         except (TypeError, ValueError):
             return float("inf")
     if duration_ms > 0:
         timed.sort(key=distance)       # stable: equal distances keep lrclib's order
         if max_diff_ms > 0:
-            close = [r for r in timed if distance(r) <= max_diff_ms]
+            close = [result for result in timed if distance(result) <= max_diff_ms]
             if len(close) < len(timed):
                 log.info("[歌词] 排除 %d 个时长与歌曲 (%.0f 秒) 相差超过 %.0f 秒的结果",
                          len(timed) - len(close), duration_ms / 1000, max_diff_ms / 1000)
@@ -155,9 +155,10 @@ def _lrclib_get(params: dict, timeout: float) -> list:
     Raises:
         OSError / ValueError: see ``search_lrclib``.
     """
-    base = os.environ.get("ICEPLAYER_LRCLIB_URL", LRCLIB_URL)
-    url = base + "?" + urllib.parse.urlencode(params)
-    log.info("[歌词] 网址: %s", base + "?" + "&".join(f"{k}={v}" for k, v in params.items()))
+    base_url = os.environ.get("ICEPLAYER_LRCLIB_URL", LRCLIB_URL)
+    url = base_url + "?" + urllib.parse.urlencode(params)
+    log.info("[歌词] 网址: %s",
+             base_url + "?" + "&".join(f"{key}={value}" for key, value in params.items()))
     log.info("[歌词]   (编码后: %s)", url)
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     with urllib.request.urlopen(request, timeout=timeout) as response:

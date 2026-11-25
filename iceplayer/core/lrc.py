@@ -78,11 +78,11 @@ def parse_lrc(text: str) -> list[tuple[int, str]]:
         if not tags:
             continue
         lyric = _TAG.sub("", line).strip()
-        for m in tags:
-            minutes, seconds, frac = int(m[1]), int(m[2]), m[3] or "0"
-            ms = int(frac.ljust(3, "0")[:3])  # ".5" -> 500, ".54" -> 540, ".543" -> 543
-            entries.append((minutes * 60000 + seconds * 1000 + ms, lyric))
-    entries.sort(key=lambda e: e[0])
+        for match in tags:
+            minutes, seconds, fraction = int(match[1]), int(match[2]), match[3] or "0"
+            milliseconds = int(fraction.ljust(3, "0")[:3])  # ".5" -> 500, ".54" -> 540, ".543" -> 543
+            entries.append((minutes * 60000 + seconds * 1000 + milliseconds, lyric))
+    entries.sort(key=lambda entry: entry[0])
     return entries
 
 
@@ -120,8 +120,8 @@ def save_lrc_for(audio_path: str, text: str) -> bool:
     """
     lrc = Path(audio_path).with_suffix(".lrc")
     try:
-        with open(lrc, "x", encoding="utf-8", newline="\n") as f:
-            f.write(text)
+        with open(lrc, "x", encoding="utf-8", newline="\n") as lrc_file:
+            lrc_file.write(text)
         return True
     except OSError:
         return False
@@ -141,7 +141,7 @@ class Lyrics:
                      empty (the default) means "no lyrics".
         """
         self.entries = list(entries)
-        self._times = [t for t, _ in self.entries]
+        self._times = [time_ms for time_ms, _ in self.entries]
 
     def __bool__(self):
         """Returns: True if there is at least one lyric line."""

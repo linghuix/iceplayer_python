@@ -55,8 +55,8 @@ def cover_file_for(path: str) -> str | None:
     Returns:
         ``song.jpg`` next to it if that file exists, else None.
     """
-    jpg = Path(path).with_suffix(".jpg")
-    return str(jpg) if jpg.is_file() else None
+    cover_path = Path(path).with_suffix(".jpg")
+    return str(cover_path) if cover_path.is_file() else None
 
 
 class PlayerController(QObject):
@@ -108,16 +108,16 @@ class PlayerController(QObject):
         self.playback = PlaybackController(self)
         self.lyrics = LyricService(self.playback.position, self.playback.duration, self)
 
-        pb = self.playback
-        pb.playing_changed.connect(self.playing_changed)
-        pb.position_changed.connect(self.position_changed)
-        pb.position_changed.connect(self.lyrics.update_position)
-        pb.duration_changed.connect(self.duration_changed)
-        pb.volume_changed.connect(self.volume_changed)
-        pb.ended.connect(self._on_ended)
-        pb.invalid.connect(lambda: self.library.mark_invalid(self.library.current_index))
-        pb.error.connect(lambda: self.library.mark_invalid(self.library.current_index))
-        pb.metadata_changed.connect(self._on_metadata)
+        playback = self.playback
+        playback.playing_changed.connect(self.playing_changed)
+        playback.position_changed.connect(self.position_changed)
+        playback.position_changed.connect(self.lyrics.update_position)
+        playback.duration_changed.connect(self.duration_changed)
+        playback.volume_changed.connect(self.volume_changed)
+        playback.ended.connect(self._on_ended)
+        playback.invalid.connect(lambda: self.library.mark_invalid(self.library.current_index))
+        playback.error.connect(lambda: self.library.mark_invalid(self.library.current_index))
+        playback.metadata_changed.connect(self._on_metadata)
 
         state = load_state(self.state_file)
         self.set_volume(state["volume"])
@@ -206,31 +206,31 @@ class PlayerController(QObject):
         self.song_started.emit(row, path)
         return True
 
-    def _play_from(self, index_fn):
-        """Play the first playable song chosen by ``index_fn``, skipping missing files.
+    def _play_from(self, choose_row):
+        """Play the first playable song chosen by ``choose_row``, skipping missing files.
 
         Args:
-            index_fn: Function ``(current_row) -> next_row or None``. It is called
+            choose_row: Function ``(current_row) -> next_row or None``. It is called
                       repeatedly from the last candidate until a song plays, it returns
                       None, or a row repeats (so a list of only missing files can't
                       loop forever).
         """
         tried = set()
-        idx = index_fn(self.library.current_index)
-        while idx is not None and idx not in tried:
-            tried.add(idx)
-            if self.play_index(idx):
+        row = choose_row(self.library.current_index)
+        while row is not None and row not in tried:
+            tried.add(row)
+            if self.play_index(row):
                 return
-            idx = index_fn(idx)
+            row = choose_row(row)
 
     def next(self):
         """Next: play the next song (a random one in 随机播放), wrapping around."""
-        self._play_from(lambda cur: next_index(cur, len(self.library), self.play_mode, auto=False))
+        self._play_from(lambda current_row: next_index(current_row, len(self.library), self.play_mode, auto=False))
 
     def previous(self):
         """Previous: play the previous song (random in 随机播放), wrapping around. With
         nothing played yet it starts the last song."""
-        self._play_from(lambda cur: previous_index(max(cur, 0), len(self.library), self.play_mode))
+        self._play_from(lambda current_row: previous_index(max(current_row, 0), len(self.library), self.play_mode))
 
     def play(self):
         """Play: resume if paused; replay the loaded song if stopped; otherwise start the
@@ -241,7 +241,7 @@ class PlayerController(QObject):
             if self.library.current_index >= 0 and self.playback.has_source():
                 self.playback.play()
             elif len(self.library):
-                self._play_from(lambda cur: next_index(cur, len(self.library), PlayMode.LIST_LOOP, False))
+                self._play_from(lambda current_row: next_index(current_row, len(self.library), PlayMode.LIST_LOOP, False))
 
     def pause(self):
         """Pause with a short fade-out (ignored if not playing or already fading)."""
@@ -315,7 +315,7 @@ class PlayerController(QObject):
         if self.play_mode == PlayMode.SINGLE_LOOP:
             self.playback.restart()
         else:
-            self._play_from(lambda cur: next_index(cur, len(self.library), self.play_mode, auto=True))
+            self._play_from(lambda current_row: next_index(current_row, len(self.library), self.play_mode, auto=True))
 
     def _on_metadata(self):
         """The song's tags were read: build its ``SongInfo`` and pass the tags on to the
@@ -328,17 +328,17 @@ class PlayerController(QObject):
         path = self.library.current_path()
         if path is None:
             return
-        md = self.playback.metadata()
+        metadata = self.playback.metadata()
         tags = self._file_tags
-        title_tag = tags.title or md.stringValue(QMediaMetaData.Key.Title)
+        title_tag = tags.title or metadata.stringValue(QMediaMetaData.Key.Title)
         title = title_tag or Path(path).stem
-        artist = (tags.artist or md.stringValue(QMediaMetaData.Key.ContributingArtist)
-                  or md.stringValue(QMediaMetaData.Key.AlbumArtist) or UNKNOWN_ARTIST)
-        album = tags.album or md.stringValue(QMediaMetaData.Key.AlbumTitle) or UNKNOWN_ALBUM
+        artist = (tags.artist or metadata.stringValue(QMediaMetaData.Key.ContributingArtist)
+                  or metadata.stringValue(QMediaMetaData.Key.AlbumArtist) or UNKNOWN_ARTIST)
+        album = tags.album or metadata.stringValue(QMediaMetaData.Key.AlbumTitle) or UNKNOWN_ALBUM
         cover = None
         if cover_file_for(path) is None:
             for key in (QMediaMetaData.Key.CoverArtImage, QMediaMetaData.Key.ThumbnailImage):
-                image = md.value(key)
+                image = metadata.value(key)
                 if image is not None and hasattr(image, "isNull") and not image.isNull():
                     cover = image
                     break

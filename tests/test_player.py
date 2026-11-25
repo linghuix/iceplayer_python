@@ -3,7 +3,7 @@ behind it (iceplayer/core/: controller, library, playback, lyric_service).
 
 What is tested (sections below follow this order)
 -------------------------------------------------
-1.  ``fmt_ms``             Time label format (mm:ss).
+1.  ``format_time``        Time label format (mm:ss).
 2.  Start-up               Empty window looks right; saved playlist/volume/mode come back.
 3.  Playlist editing       Add (no duplicates, missing files marked 失效), remove, clear,
                            striped row colours, playlist saved after each change.
@@ -56,7 +56,7 @@ from iceplayer.core import lyric_service
 from iceplayer.core.controller import PlayerController
 from iceplayer.core.playlist import PlayMode
 from iceplayer.ui import main_window as player_mod
-from iceplayer.ui.main_window import INVALID, ROW_EVEN, ROW_ODD, IcePlayer, fmt_ms
+from iceplayer.ui.main_window import INVALID, ROW_EVEN, ROW_ODD, IcePlayer, format_time
 
 
 # --------------------------------------------------------------- small helpers
@@ -77,12 +77,12 @@ def wait_playing(p, row=None):
         assert p.current_index == row
 
 
-# =============================================================== 1. fmt_ms
-@pytest.mark.parametrize("ms, text", [(0, "00:00"), (999, "00:00"), (1000, "00:01"),
+# =============================================================== 1. format_time
+@pytest.mark.parametrize("milliseconds, text", [(0, "00:00"), (999, "00:00"), (1000, "00:01"),
                                       (61000, "01:01"), (3599000, "59:59"), (-50, "00:00")])
-def test_fmt_ms(ms, text):
+def test_format_time(milliseconds, text):
     """Milliseconds -> "mm:ss"; partial seconds round down, negatives show 00:00."""
-    assert fmt_ms(ms) == text
+    assert format_time(milliseconds) == text
 
 
 # =============================================================== 2. start-up
@@ -447,7 +447,7 @@ def test_play_clicked_with_empty_list_does_nothing(player):
 
 
 def test_pause_fades_then_pauses_and_restores_volume(player, songs):
-    """Pause fades the sound out (~0.3 s) before pausing, then puts the volume back to 80
+    """Pause fades the sound out (~1 s) before pausing, then puts the volume back to 80
     so the next Play isn't silent."""
     player.add_files(songs)
     player.set_volume(80)

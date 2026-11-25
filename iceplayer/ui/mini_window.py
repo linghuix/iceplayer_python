@@ -62,25 +62,25 @@ class MiniWindow(DraggableMixin, QWidget):
 
     def _build_menu(self):
         """Create the right-click menu and its volume slider and play-mode items.
-        Takes no inputs; stores ``self.menu``, ``self.vol_slider`` and ``self.mode_group``."""
-        c = self.controller
+        Takes no inputs; stores ``self.menu``, ``self.volume_slider`` and ``self.mode_group``."""
+        controller = self.controller
         self.menu = QMenu(self)
         self.menu.setStyleSheet(MENU_STYLE)
         self.menu.addAction("返回主界面", self.back_to_main)
         self.menu.addSeparator()
 
-        self.vol_slider = QSlider(Qt.Horizontal)
-        self.vol_slider.setRange(0, 100)
-        self.vol_slider.setFixedSize(120, 25)
-        self.vol_slider.setStyleSheet(SLIDER_STYLE)
-        self.vol_slider.valueChanged.connect(c.set_volume)
-        vol_action = QWidgetAction(self.menu)
-        vol_action.setDefaultWidget(self.vol_slider)
-        self.menu.addAction(vol_action)
+        self.volume_slider = QSlider(Qt.Horizontal)
+        self.volume_slider.setRange(0, 100)
+        self.volume_slider.setFixedSize(120, 25)
+        self.volume_slider.setStyleSheet(SLIDER_STYLE)
+        self.volume_slider.valueChanged.connect(controller.set_volume)
+        volume_action = QWidgetAction(self.menu)
+        volume_action.setDefaultWidget(self.volume_slider)
+        self.menu.addAction(volume_action)
         self.menu.addSeparator()
 
-        self.menu.addAction("下一曲", c.next)
-        self.menu.addAction("上一曲", c.previous)
+        self.menu.addAction("下一曲", controller.next)
+        self.menu.addAction("上一曲", controller.previous)
         self.menu.addSeparator()
 
         self.mode_group = QActionGroup(self)
@@ -88,7 +88,7 @@ class MiniWindow(DraggableMixin, QWidget):
             action = self.mode_group.addAction(MODE_NAMES[mode])
             action.setCheckable(True)
             action.setData(int(mode))
-        self.mode_group.triggered.connect(lambda a: c.set_mode(PlayMode(a.data())))
+        self.mode_group.triggered.connect(lambda action: controller.set_mode(PlayMode(action.data())))
         self.menu.addActions(self.mode_group.actions())
         self.menu.addSeparator()
 
@@ -117,12 +117,12 @@ class MiniWindow(DraggableMixin, QWidget):
         """Copy the current mode, play state and volume into this window, then show it.
         Takes no inputs. The volume slider is updated without emitting, so opening mini
         mode doesn't change the volume."""
-        c = self.controller
-        self._sync_mode(c.play_mode)
-        self.set_playing(c.is_playing())
-        self.vol_slider.blockSignals(True)
-        self.vol_slider.setValue(c.volume())
-        self.vol_slider.blockSignals(False)
+        controller = self.controller
+        self._sync_mode(controller.play_mode)
+        self.set_playing(controller.is_playing())
+        self.volume_slider.blockSignals(True)
+        self.volume_slider.setValue(controller.volume())
+        self.volume_slider.blockSignals(False)
         self.show()
 
     def back_to_main(self):

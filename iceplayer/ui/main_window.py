@@ -50,27 +50,27 @@ SELECTION_BG = QColor(159, 210, 255)               # selected row (#9fd2ff)
 
 def _with_alpha(color: QColor, alpha: int) -> QColor:
     """Copy of ``color`` with opacity ``alpha`` (0-255)."""
-    c = QColor(color)
-    c.setAlpha(alpha)
-    return c
+    copy = QColor(color)
+    copy.setAlpha(alpha)
+    return copy
 
 
-def _css(color: QColor) -> str:
+def _css_rgba(color: QColor) -> str:
     """``color`` as a style-sheet value with its opacity, e.g. ``rgba(255, 255, 255, 255)``."""
     return f"rgba({color.red()}, {color.green()}, {color.blue()}, {color.alpha()})"
 
 
-def fmt_ms(ms: int) -> str:
+def format_time(milliseconds: int) -> str:
     """Format a time for the time label.
 
     Args:
-        ms: Time in milliseconds (negative values count as 0).
+        milliseconds: Time in milliseconds (negative values count as 0).
 
     Returns:
         ``"mm:ss"``, e.g. 65000 -> ``"01:05"``. Partial seconds are dropped.
     """
-    s = max(0, ms) // 1000
-    return f"{s // 60:02d}:{s % 60:02d}"
+    seconds = max(0, milliseconds) // 1000
+    return f"{seconds // 60:02d}:{seconds % 60:02d}"
 
 
 class IcePlayer(DraggableMixin, QWidget):
@@ -108,10 +108,10 @@ class IcePlayer(DraggableMixin, QWidget):
         self._connect_controller()
 
         # Show what the controller already holds (restored at start-up).
-        lib = controller.library
-        self._on_songs_added(0, list(lib.files))
-        for row in range(len(lib)):
-            if lib.is_invalid(row):
+        library = controller.library
+        self._on_songs_added(0, list(library.files))
+        for row in range(len(library)):
+            if library.is_invalid(row):
                 self._on_invalid_changed(row, True)
         self.volume_button.set_volume(controller.volume())
         self._on_mode_changed(int(controller.play_mode))
@@ -131,9 +131,9 @@ class IcePlayer(DraggableMixin, QWidget):
         self.cover.setGeometry(40, 45, 100, 100)
         self.cover.setScaledContents(True)
 
-        blue = QPalette()
-        blue.setColor(QPalette.WindowText, QColor(1, 149, 255))
-        small = QFont(FONT_FAMILY, 9)
+        blue_palette = QPalette()
+        blue_palette.setColor(QPalette.WindowText, QColor(1, 149, 255))
+        small_font = QFont(FONT_FAMILY, 9)
         self.name_label = ScrollingLabel(self)
         self.name_label.setGeometry(150, 55, 220, 22)
         self.name_label.setFont(QFont(FONT_FAMILY, 12))
@@ -142,9 +142,9 @@ class IcePlayer(DraggableMixin, QWidget):
         self.album_label = QLabel(self)
         self.album_label.setGeometry(150, 115, 220, 16)
         for label in (self.name_label, self.artist_label, self.album_label):
-            label.setPalette(blue)
-        self.artist_label.setFont(small)
-        self.album_label.setFont(small)
+            label.setPalette(blue_palette)
+        self.artist_label.setFont(small_font)
+        self.album_label.setFont(small_font)
 
         # SeekSlider: a click on the bar moves the knob straight to the mouse and grabs it.
         self.progress = SeekSlider(Qt.Horizontal, self)
@@ -157,29 +157,29 @@ class IcePlayer(DraggableMixin, QWidget):
 
         self.time_label = QLabel("00:00", self)
         self.time_label.setGeometry(340, 150, 51, 16)
-        self.time_label.setFont(small)
-        time_pal = QPalette()
-        time_pal.setColor(QPalette.WindowText, QColor(106, 182, 240))
-        self.time_label.setPalette(time_pal)
+        self.time_label.setFont(small_font)
+        time_palette = QPalette()
+        time_palette.setColor(QPalette.WindowText, QColor(106, 182, 240))
+        self.time_label.setPalette(time_palette)
 
-        def button(icon, geom, size):
+        def button(icon, geometry, size):
             """Make an IceButton.
 
             Args:
                 icon: image base name; ``icon.png`` normal, ``icon_hover.png`` on hover.
-                geom: ``(x, y, width, height)`` inside the window.
+                geometry: ``(x, y, width, height)`` inside the window.
                 size: image size ``(width, height)``.
 
             Returns:
                 The new IceButton.
             """
-            b = IceButton(self, f"{icon}.png", f"{icon}_hover.png", size)
-            b.setGeometry(*geom)
-            return b
+            new_button = IceButton(self, f"{icon}.png", f"{icon}_hover.png", size)
+            new_button.setGeometry(*geometry)
+            return new_button
 
         self.add_button = button("add", (40, 190, 31, 31), (25, 25))
         self.lyric_button = button("lyric_btn", (80, 190, 31, 31), (25, 25))
-        self.prev_button = button("prev", (120, 185, 41, 41), (40, 40))
+        self.previous_button = button("prev", (120, 185, 41, 41), (40, 40))
         self.play_button = button("play", (170, 175, 61, 61), (60, 60))
         self.pause_button = button("pause", (170, 175, 61, 61), (60, 60))
         self.pause_button.hide()
@@ -195,7 +195,7 @@ class IcePlayer(DraggableMixin, QWidget):
 
         self.add_button.clicked.connect(self.open_files)
         self.lyric_button.clicked.connect(self.toggle_lyrics)
-        self.prev_button.clicked.connect(self.previous_clicked)
+        self.previous_button.clicked.connect(self.previous_clicked)
         self.play_button.clicked.connect(self.play_clicked)
         self.pause_button.clicked.connect(self.pause_clicked)
         self.next_button.clicked.connect(self.next_clicked)
@@ -222,7 +222,7 @@ class IcePlayer(DraggableMixin, QWidget):
         self.table.setShowGrid(False)
         self.table.setContextMenuPolicy(Qt.CustomContextMenu)
         self.table.customContextMenuRequested.connect(self._table_menu)
-        self.table.cellDoubleClicked.connect(lambda row, _col: self.play_index(row))
+        self.table.cellDoubleClicked.connect(lambda row, _column: self.play_index(row))
         self.set_playlist_alpha(PLAYLIST_ALPHA)
 
         QShortcut(QKeySequence(Qt.Key_Space), self, self.toggle_play)
@@ -249,21 +249,21 @@ class IcePlayer(DraggableMixin, QWidget):
         self.playlist_alpha = alpha
         self.table.set_row_colors(_with_alpha(ROW_ODD, alpha), _with_alpha(ROW_EVEN, alpha))
 
-        pal = QPalette(self.table.palette())
+        palette = QPalette(self.table.palette())
         for group in (QPalette.Active, QPalette.Inactive, QPalette.Disabled):
             for role, color in ((QPalette.Base, Qt.transparent), (QPalette.Window, Qt.transparent),
                                 (QPalette.AlternateBase, Qt.transparent),
                                 (QPalette.Text, PLAYLIST_TEXT), (QPalette.WindowText, PLAYLIST_TEXT),
                                 (QPalette.Highlight, SELECTION_BG),
                                 (QPalette.HighlightedText, PLAYLIST_TEXT)):
-                pal.setColor(group, role, QColor(color))
-        self.table.setPalette(pal)
-        self.table.viewport().setPalette(pal)
+                palette.setColor(group, role, QColor(color))
+        self.table.setPalette(palette)
+        self.table.viewport().setPalette(palette)
 
         self.table.setStyleSheet(
             # background: transparent — PlaylistTable.paintEvent paints it (exact opacity)
-            f"QTableWidget{{background-color:transparent;color:{_css(PLAYLIST_TEXT)};"
-            f"selection-background-color:{_css(SELECTION_BG)};selection-color:{_css(PLAYLIST_TEXT)};"
+            f"QTableWidget{{background-color:transparent;color:{_css_rgba(PLAYLIST_TEXT)};"
+            f"selection-background-color:{_css_rgba(SELECTION_BG)};selection-color:{_css_rgba(PLAYLIST_TEXT)};"
             "border:none;}"
             "QScrollBar{background:transparent;width:5px;}"
             "QScrollBar::handle{background:lightgray;border-radius:2px;}"
@@ -281,7 +281,7 @@ class IcePlayer(DraggableMixin, QWidget):
             action = self.mode_group.addAction(MODE_NAMES[mode])
             action.setCheckable(True)
             action.setData(int(mode))
-        self.mode_group.triggered.connect(lambda a: self.set_play_mode(PlayMode(a.data())))
+        self.mode_group.triggered.connect(lambda action: self.set_play_mode(PlayMode(action.data())))
         self.mode_menu.addActions(self.mode_group.actions())
 
         self.table_menu = QMenu(self)
@@ -289,24 +289,24 @@ class IcePlayer(DraggableMixin, QWidget):
 
     def _connect_controller(self):
         """Redraw from the business layer's signals, and send widget changes to it."""
-        c = self.controller
-        lib = c.library
-        lib.songs_added.connect(self._on_songs_added)
-        lib.song_removed.connect(self._on_song_removed)
-        lib.cleared.connect(self._on_cleared)
-        lib.current_changed.connect(self._on_current_changed)
-        lib.invalid_changed.connect(self._on_invalid_changed)
-        c.song_started.connect(self._on_song_started)
-        c.song_info_changed.connect(self._on_song_info)
-        c.song_cleared.connect(self._show_no_song)
-        c.playing_changed.connect(self._on_playing_changed)
-        c.position_changed.connect(self._on_position)
-        c.duration_changed.connect(self._on_duration)
-        c.mode_changed.connect(self._on_mode_changed)
-        c.volume_changed.connect(self.volume_button.set_volume)
-        self.volume_button.volume_changed.connect(c.set_volume)
-        c.lyrics.text_changed.connect(self.lyric_window.set_text)
-        self.lyric_window.visibility_changed.connect(c.lyrics.set_bar_visible)
+        controller = self.controller
+        library = controller.library
+        library.songs_added.connect(self._on_songs_added)
+        library.song_removed.connect(self._on_song_removed)
+        library.cleared.connect(self._on_cleared)
+        library.current_changed.connect(self._on_current_changed)
+        library.invalid_changed.connect(self._on_invalid_changed)
+        controller.song_started.connect(self._on_song_started)
+        controller.song_info_changed.connect(self._on_song_info)
+        controller.song_cleared.connect(self._show_no_song)
+        controller.playing_changed.connect(self._on_playing_changed)
+        controller.position_changed.connect(self._on_position)
+        controller.duration_changed.connect(self._on_duration)
+        controller.mode_changed.connect(self._on_mode_changed)
+        controller.volume_changed.connect(self.volume_button.set_volume)
+        self.volume_button.volume_changed.connect(controller.set_volume)
+        controller.lyrics.text_changed.connect(self.lyric_window.set_text)
+        self.lyric_window.visibility_changed.connect(controller.lyrics.set_bar_visible)
         self.mini_window.back_requested.connect(self._back_from_mini)
         self.mini_window.lyrics_requested.connect(self.toggle_lyrics)
         self.mini_window.quit_requested.connect(self.close)
@@ -371,7 +371,7 @@ class IcePlayer(DraggableMixin, QWidget):
 
     def open_files(self):
         """Ask the user for audio files (添加歌曲 dialog) and add them. Cancel adds nothing."""
-        patterns = " ".join(f"*{e}" for e in sorted(AUDIO_EXTENSIONS))
+        patterns = " ".join(f"*{extension}" for extension in sorted(AUDIO_EXTENSIONS))
         files, _ = QFileDialog.getOpenFileNames(self, "添加音乐", "", f"音频文件 ({patterns});;MP3 (*.mp3)")
         self.add_files(files)
 
@@ -416,7 +416,7 @@ class IcePlayer(DraggableMixin, QWidget):
         self.controller.play()
 
     def pause_clicked(self):
-        """Pause button: fade out over ~0.3 s, then pause."""
+        """Pause button: fade out over ~1 s, then pause."""
         self.controller.pause()
 
     def toggle_play(self):
@@ -448,23 +448,23 @@ class IcePlayer(DraggableMixin, QWidget):
         self.controller.save_state()
 
     # ------------------------------------------------- playlist view
-    def _table_menu(self, pos):
+    def _table_menu(self, position):
         """Show the playlist's right-click menu.
 
         Args:
-            pos: Click position inside the table viewport. On a song the menu also
+            position: Click position inside the table viewport. On a song the menu also
                  offers 移除本曲 for that row; on empty space it doesn't.
         """
         self.table_menu.clear()
         self.table_menu.addAction("添加歌曲", self.open_files)
         self.table_menu.addAction("添加目录", self.open_dir)
         self.table_menu.addSeparator()
-        item = self.table.itemAt(pos)
+        item = self.table.itemAt(position)
         if item is not None:
             row = item.row()
             self.table_menu.addAction("移除本曲", lambda: self.remove_row(row))
         self.table_menu.addAction("移除所有", self.clear_list)
-        self.table_menu.exec(self.table.viewport().mapToGlobal(pos))
+        self.table_menu.exec(self.table.viewport().mapToGlobal(position))
 
     def _color_table(self):
         """Make the playing row bold (the row stripes are painted by PlaylistTable, so
@@ -472,8 +472,8 @@ class IcePlayer(DraggableMixin, QWidget):
         current = self.controller.library.current_index
         for row in range(self.table.rowCount()):
             playing = row == current
-            for col in range(self.table.columnCount()):
-                item = self.table.item(row, col)
+            for column in range(self.table.columnCount()):
+                item = self.table.item(row, column)
                 if item:
                     font = item.font()
                     font.setBold(playing)
@@ -489,11 +489,11 @@ class IcePlayer(DraggableMixin, QWidget):
         for path in paths:
             row = self.table.rowCount()
             self.table.insertRow(row)
-            for col, text in enumerate((Path(path).stem, "")):
+            for column, text in enumerate((Path(path).stem, "")):
                 item = QTableWidgetItem(text)
                 item.setFont(QFont(FONT_FAMILY, 10))
-                item.setForeground(INVALID_TEXT if col == 1 else PLAYLIST_TEXT)
-                self.table.setItem(row, col, item)
+                item.setForeground(INVALID_TEXT if column == 1 else PLAYLIST_TEXT)
+                self.table.setItem(row, column, item)
         self._color_table()
 
     def _on_song_removed(self, row: int):
@@ -600,7 +600,7 @@ class IcePlayer(DraggableMixin, QWidget):
         """
         if not self.progress.isSliderDown():
             self.progress.setValue(position)
-        self.time_label.setText(fmt_ms(position))
+        self.time_label.setText(format_time(position))
 
     def _seek_to_slider(self):
         """Progress bar released after a click or a drag: jump to the slider position, and
@@ -688,11 +688,11 @@ class IcePlayer(DraggableMixin, QWidget):
         """
         paths = []
         for url in event.mimeData().urls():
-            p = Path(url.toLocalFile())
-            if p.is_dir():
-                paths += audio_files_in(p)
-            elif p.is_file() and is_audio(str(p)):
-                paths.append(str(p))
+            dropped = Path(url.toLocalFile())
+            if dropped.is_dir():
+                paths += audio_files_in(dropped)
+            elif dropped.is_file() and is_audio(str(dropped)):
+                paths.append(str(dropped))
         self.add_files(paths)
 
     def closeEvent(self, event):

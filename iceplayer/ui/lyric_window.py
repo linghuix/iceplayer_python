@@ -50,16 +50,16 @@ class LyricWindow(DraggableMixin, QWidget):
             event: Qt paint event (unused). Text shorter than 2 characters is drawn
                    as "Music..." like the original.
         """
-        p = QPainter(self)
-        p.setRenderHint(QPainter.TextAntialiasing)
-        p.drawPixmap(0, 0, self._background)
-        p.setFont(self._font)
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.TextAntialiasing)
+        painter.drawPixmap(0, 0, self._background)
+        painter.setFont(self._font)
         text = self._text if len(self._text) >= 2 else "Music..."
         rect = QRect(0, 6, 800, 60)
-        p.setPen(QColor(90, 105, 115, 200))  # shadow
-        p.drawText(rect.translated(1, 1), Qt.AlignCenter, text)
-        p.setPen(QColor(1, 150, 255))
-        p.drawText(rect, Qt.AlignCenter, text)
+        painter.setPen(QColor(90, 105, 115, 200))  # shadow
+        painter.drawText(rect.translated(1, 1), Qt.AlignCenter, text)
+        painter.setPen(QColor(1, 150, 255))
+        painter.drawText(rect, Qt.AlignCenter, text)
 
     def showEvent(self, event):
         """Qt callback: announce that the bar is now shown.

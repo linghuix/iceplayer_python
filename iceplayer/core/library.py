@@ -21,7 +21,8 @@ def audio_files_in(folder) -> list[str]:
     Returns:
         Paths of the audio files (by extension, see ``is_audio``), sorted by name.
     """
-    return sorted(str(p) for p in Path(folder).iterdir() if p.is_file() and is_audio(str(p)))
+    return sorted(str(entry) for entry in Path(folder).iterdir()
+                  if entry.is_file() and is_audio(str(entry)))
 
 
 class SongLibrary(QObject):

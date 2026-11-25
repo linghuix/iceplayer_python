@@ -146,7 +146,7 @@ controller 的当前状态画出歌单、音量、播放模式。关闭：Player
 
 ### `PlaybackController`（core/playback.py）—— 播放
 
-`load(path)`、`play()`、`pause_with_fade()`（约 0.3 秒淡出）、`restart()`、`unload()`、`seek(ms)`、
+`load(path)`、`play()`、`pause_with_fade()`（约 1 秒淡出）、`restart()`、`unload()`、`seek(ms)`、
 `set_volume(v)`、`volume()`、`is_playing()` / `is_paused()` / `is_stopped()`、`position()`、`duration()`、
 `metadata()`；信号 `playing_changed`、`position_changed`、`duration_changed`、`ended`、`invalid`、
 `error`、`metadata_changed`、`volume_changed`。
@@ -184,7 +184,20 @@ controller 的当前状态画出歌单、音量、播放模式。关闭：Player
 - **新增窗口**：放在 `ui/`，构造时传入 `PlayerController`，只连接它的信号、调用它的方法。
 - **新增业务功能**：放在 `core/`，用信号通知界面；先写不依赖窗口的单元测试（见 `tests/test_core.py`）。
 
-## 6. 重构记录
+## 6. 命名规范
+
+| 对象 | 规则 | 例子 |
+|------|------|------|
+| 类 | `PascalCase` | `PlayerController`、`SongLibrary`、`LyricWindow` |
+| 函数、方法、变量、参数、属性 | `snake_case`，完整有意义的单词 | `play_index`、`current_row`、`volume_slider`、`format_time` |
+| 模块级常量 | `UPPER_SNAKE_CASE`（PEP 8） | `PLAYLIST_ALPHA`、`AUTO_LYRIC_WAIT_MS`、`RESOURCE_DIR` |
+| Qt 回调重写 | 必须沿用 Qt 的 camelCase，否则 Qt 不会调用 | `paintEvent`、`closeEvent`、`mousePressEvent` |
+
+- **禁止**生僻/自定义缩写：如 `mgr`、`trk`、`btn`、`pb`、`md`、`idx`、`pal`、`opt`、`sock`、`fmt`。
+- **允许**的通用缩写：`ui`、`id`/`id3`、`url`、`lrc`、`dir`、`ACK`；时间单位后缀 `_ms`
+  （如 `position_ms`）；循环下标 `i`；像素坐标 `x`。
+
+## 7. 重构记录
 
 - 拆分前：`player.py`（960 行）同时负责界面、播放、歌单、歌词搜索；`mini.py` 直接调用主窗口；
   `lyrics.py` 混合 LRC 解析、网络搜索和界面控件。

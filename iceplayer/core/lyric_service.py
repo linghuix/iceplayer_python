@@ -59,8 +59,8 @@ class LyricSearch(QObject):
         arguments as ``start``. Never raises."""
         try:
             lrc, error = search_lrclib(title, artist, duration_ms), ""
-        except (OSError, ValueError) as e:
-            lrc, error = None, str(e) or type(e).__name__
+        except (OSError, ValueError) as failure:
+            lrc, error = None, str(failure) or type(failure).__name__
         try:
             self.finished.emit(path, lrc, error)    # queued to the GUI thread by Qt
         except RuntimeError:

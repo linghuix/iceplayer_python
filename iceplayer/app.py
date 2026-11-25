@@ -24,7 +24,7 @@ from PySide6.QtWidgets import QApplication
 
 from .core.controller import PlayerController
 from .ui.main_window import IcePlayer
-from .ui.widgets import FONT_FAMILY, res
+from .ui.widgets import FONT_FAMILY, resource_path
 
 
 def _app_dir() -> Path:
@@ -109,16 +109,16 @@ def send_to_running_instance(message: str) -> bool:
         running (this launch should open its own window). Connecting gives up after
         0.3 s; waiting for "ok" after 3 s.
     """
-    sock = QLocalSocket()
-    sock.connectToServer(SERVER_NAME)
-    if not sock.waitForConnected(300):
+    connection = QLocalSocket()
+    connection.connectToServer(SERVER_NAME)
+    if not connection.waitForConnected(300):
         return False
-    sock.write((message + "\n").encode("utf-8"))
-    sock.flush()
+    connection.write((message + "\n").encode("utf-8"))
+    connection.flush()
     reply = b""
-    while ACK not in reply and sock.waitForReadyRead(3000):
-        reply += bytes(sock.readAll())
-    sock.disconnectFromServer()
+    while ACK not in reply and connection.waitForReadyRead(3000):
+        reply += bytes(connection.readAll())
+    connection.disconnectFromServer()
     return True  # an instance is running either way; never start a second one
 
 
@@ -141,31 +141,31 @@ def start_server(player: IcePlayer) -> QLocalServer:
         while server.hasPendingConnections():
             _serve(server.nextPendingConnection())
 
-    def _serve(sock: QLocalSocket):
+    def _serve(connection: QLocalSocket):
         """Read one message line from a connected launch, reply "ok" and act on it.
 
         Args:
-            sock: The connection. Data may arrive in pieces, so it is buffered until
+            connection: The connection. Data may arrive in pieces, so it is buffered until
                   the newline; the socket deletes itself when the sender disconnects.
         """
         buffer = bytearray()
 
         def read():
             """Socket callback: collect data; once a full line is in, handle it once."""
-            buffer.extend(bytes(sock.readAll()))
+            buffer.extend(bytes(connection.readAll()))
             if b"\n" not in buffer:
                 return  # wait for the rest of the line
-            sock.readyRead.disconnect(read)
-            sock.write(ACK)
-            sock.flush()
+            connection.readyRead.disconnect(read)
+            connection.write(ACK)
+            connection.flush()
             path = bytes(buffer).split(b"\n", 1)[0].decode("utf-8", errors="replace").strip()
             player.bring_to_front()
             if path:
                 player.open_and_play(path)
 
-        sock.disconnected.connect(sock.deleteLater)
-        sock.readyRead.connect(read)
-        if sock.bytesAvailable():
+        connection.disconnected.connect(connection.deleteLater)
+        connection.readyRead.connect(read)
+        if connection.bytesAvailable():
             read()
 
     server.newConnection.connect(on_connection)
@@ -190,7 +190,7 @@ def setup_console_log() -> bool:
         pass
     logger = logging.getLogger("iceplayer")
     logger.setLevel(logging.INFO)
-    if not any(getattr(h, "_iceplayer_console", False) for h in logger.handlers):
+    if not any(getattr(existing, "_iceplayer_console", False) for existing in logger.handlers):
         handler = logging.StreamHandler(sys.stderr)
         handler.setFormatter(logging.Formatter("%(asctime)s %(message)s", "%H:%M:%S"))
         handler._iceplayer_console = True
@@ -237,7 +237,7 @@ def main() -> int:
     app.setFont(QFont(FONT_FAMILY, 9))
     icon = QIcon()
     for size in (16, 32, 48):
-        icon.addFile(res(f"logo-{size}.png"))
+        icon.addFile(resource_path(f"logo-{size}.png"))
     app.setWindowIcon(icon)
 
     file_arg = sys.argv[1] if len(sys.argv) > 1 else ""

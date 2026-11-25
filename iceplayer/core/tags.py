@@ -67,26 +67,26 @@ def fallback_encoding() -> str:
     if forced:
         return forced
     try:
-        acp = ctypes.windll.kernel32.GetACP()          # Windows only
+        ansi_code_page = ctypes.windll.kernel32.GetACP()          # Windows only
     except (AttributeError, OSError):
-        acp = 0
-    return _CODE_PAGES.get(acp, "gb18030")
+        ansi_code_page = 0
+    return _CODE_PAGES.get(ansi_code_page, "gb18030")
 
 
-def _try(raws: list[bytes], encoding: str) -> list[str] | None:
+def _decode_all(raw_texts: list[bytes], encoding: str) -> list[str] | None:
     """Decode every byte string with ``encoding``; None if any fails or looks wrong."""
     try:
-        texts = [r.decode(encoding) for r in raws]
+        texts = [raw.decode(encoding) for raw in raw_texts]
     except (UnicodeDecodeError, LookupError):
         return None
-    return None if any(_UNUSUAL.search(t) for t in texts) else texts
+    return None if any(_UNUSUAL.search(text) for text in texts) else texts
 
 
-def decode_legacy(raws: list[bytes], fallback: str | None = None) -> list[str]:
+def decode_legacy(raw_texts: list[bytes], fallback: str | None = None) -> list[str]:
     """Decode all Latin-1-marked texts of ONE file with the encoding that fits them all.
 
     Args:
-        raws:     The raw bytes of each such tag, e.g. title, artist, album.
+        raw_texts:     The raw bytes of each such tag, e.g. title, artist, album.
         fallback: Legacy code page to use (default: ``fallback_encoding()``).
 
     Returns:
@@ -103,21 +103,21 @@ def decode_legacy(raws: list[bytes], fallback: str | None = None) -> list[str]:
            has other evidence.
         5. Otherwise Latin-1, i.e. as the tag says.
     """
-    if all(r.isascii() for r in raws):
-        return [r.decode("ascii") for r in raws]
-    evidence = b"".join(r for r in raws if not r.isascii())
-    utf8 = _try(raws, "utf-8")
+    if all(raw.isascii() for raw in raw_texts):
+        return [raw.decode("ascii") for raw in raw_texts]
+    evidence = b"".join(raw for raw in raw_texts if not raw.isascii())
+    utf8 = _decode_all(raw_texts, "utf-8")
     if utf8 is not None:
         return utf8
-    japanese = _try(raws, "cp932")
-    if japanese is not None and any(_KANA.search(t) for t in japanese):
+    japanese = _decode_all(raw_texts, "cp932")
+    if japanese is not None and any(_KANA.search(text) for text in japanese):
         return japanese
     fallback = fallback or fallback_encoding()
-    texts = _try(raws, fallback)
-    if texts is not None and any(_CJK_LETTERS.search(t) for t in texts):
+    texts = _decode_all(raw_texts, fallback)
+    if texts is not None and any(_CJK_LETTERS.search(text) for text in texts):
         if fallback.lower() not in _DOUBLE_BYTE_HAN or _HIGH_PAIR.search(evidence):
             return texts
-    return [r.decode("latin-1") for r in raws]
+    return [raw.decode("latin-1") for raw in raw_texts]
 
 
 def _id3_tags(path: str) -> Tags | None:
@@ -128,20 +128,20 @@ def _id3_tags(path: str) -> Tags | None:
         return None
     chosen = {}
     for field, frame_ids in _ID3_FRAMES.items():
-        for fid in frame_ids:
-            frame = id3.get(fid)
-            if frame is not None and any(str(t).strip() for t in frame.text):
+        for frame_id in frame_ids:
+            frame = id3.get(frame_id)
+            if frame is not None and any(str(text).strip() for text in frame.text):
                 chosen[field] = frame
                 break
     # Old taggers: Latin-1-marked frames hold legacy bytes; decide for all of them at once.
-    legacy = [f for f in chosen if chosen[f].encoding == 0]
-    raws = [b"\0".join(str(t).encode("latin-1", "replace") for t in chosen[f].text)
-            for f in legacy]
-    decoded = dict(zip(legacy, decode_legacy(raws))) if legacy else {}
+    legacy = [field for field in chosen if chosen[field].encoding == 0]
+    raw_texts = [b"\0".join(str(text).encode("latin-1", "replace") for text in chosen[field].text)
+                 for field in legacy]
+    decoded = dict(zip(legacy, decode_legacy(raw_texts))) if legacy else {}
     values = {}
     for field, frame in chosen.items():
-        text = decoded[field].split("\0") if field in decoded else [str(t) for t in frame.text]
-        values[field] = "/".join(t.strip() for t in text if t.strip())
+        texts = decoded[field].split("\0") if field in decoded else [str(text) for text in frame.text]
+        values[field] = "/".join(part.strip() for part in texts if part.strip())
     return Tags(**values)
 
 
@@ -172,7 +172,7 @@ def read_tags(path: str) -> Tags:
                 items = audio.tags.get(key)
             except (KeyError, ValueError):
                 items = None
-            texts = [str(i).strip() for i in (items or []) if str(i).strip()]
+            texts = [str(item).strip() for item in (items or []) if str(item).strip()]
             if texts:
                 values[field] = "/".join(texts)
                 break
