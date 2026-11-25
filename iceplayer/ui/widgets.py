@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (QLabel, QMenu, QPushButton, QSlider, QStyle,
                                QWidget, QWidgetAction)
 
 #: Folder holding the skin images (also bundled into the .exe by IcePlayer.spec).
-RES_DIR = Path(__file__).resolve().parent / "resources"
+RES_DIR = Path(__file__).resolve().parent.parent / "resources"   # iceplayer/resources
 #: Font used throughout the UI (微软雅黑, as in the original).
 FONT_FAMILY = "Microsoft YaHei"
 

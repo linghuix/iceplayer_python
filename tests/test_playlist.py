@@ -1,4 +1,4 @@
-"""Tests for iceplayer/playlist.py — play modes and the saved playlist file.
+"""Tests for iceplayer/core/playlist.py — play modes and the saved playlist file.
 
 What is tested
 --------------
@@ -41,8 +41,8 @@ from PySide6.QtCore import QPoint, Qt
 from PySide6.QtTest import QTest
 
 from conftest import process, wait_until
-from iceplayer.player import INVALID
-from iceplayer.playlist import (AUDIO_EXTENSIONS, MODE_NAMES, PlayMode, is_audio, load_state,
+from iceplayer.ui.main_window import INVALID
+from iceplayer.core.playlist import (AUDIO_EXTENSIONS, MODE_NAMES, PlayMode, is_audio, load_state,
                                 next_index, previous_index, save_state)
 
 

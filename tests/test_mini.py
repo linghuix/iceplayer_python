@@ -1,4 +1,5 @@
-"""Tests for iceplayer/mini.py — the About dialog and the mini-mode window.
+"""Tests for the About dialog (iceplayer/ui/about_dialog.py) and the mini-mode window
+(iceplayer/ui/mini_window.py).
 
 What is tested
 --------------
@@ -29,9 +30,9 @@ from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
 from PySide6.QtGui import QContextMenuEvent, QMouseEvent
 
 from conftest import wait_until
-from iceplayer.mini import AboutDialog
-from iceplayer.playlist import PlayMode
-from iceplayer.widgets import IceButton
+from iceplayer.core.playlist import PlayMode
+from iceplayer.ui.about_dialog import AboutDialog
+from iceplayer.ui.widgets import IceButton
 
 
 # =============================================================== AboutDialog

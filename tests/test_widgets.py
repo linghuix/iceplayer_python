@@ -1,4 +1,4 @@
-"""Tests for iceplayer/widgets.py — the small building blocks every window uses.
+"""Tests for iceplayer/ui/widgets.py — the small building blocks every window uses.
 
 What is tested
 --------------
@@ -36,7 +36,7 @@ from PySide6.QtGui import QEnterEvent, QImage, QMouseEvent, QPainter
 from PySide6.QtWidgets import QStyle, QStyleOptionViewItem, QWidget
 
 from conftest import process, wait_until
-from iceplayer.widgets import (RES_DIR, SLIDER_STYLE, DraggableMixin, IceButton,
+from iceplayer.ui.widgets import (RES_DIR, SLIDER_STYLE, DraggableMixin, IceButton,
                                NoFocusDelegate, ScrollingLabel, SeekSlider, VolumeButton,
                                pixmap, res)
 
@@ -287,7 +287,7 @@ def test_no_focus_delegate_strips_focus_flag(qapp):
     option.state = QStyle.State_HasFocus | QStyle.State_Selected
     img = QImage(10, 10, QImage.Format_ARGB32)
     painter = QPainter(img)
-    with patch("iceplayer.widgets.QStyledItemDelegate.paint", spy):
+    with patch("iceplayer.ui.widgets.QStyledItemDelegate.paint", spy):
         NoFocusDelegate().paint(painter, option, QModelIndex())
     painter.end()
     assert not (seen["state"] & QStyle.State_HasFocus)

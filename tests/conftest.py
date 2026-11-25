@@ -284,9 +284,10 @@ def player(qapp, tmp_path, monkeypatch):
     no-op so closing a player inside a test doesn't end the shared QApplication.
     After the test, the song is unloaded and all windows are closed and deleted.
     """
-    from iceplayer import player as player_mod
+    from iceplayer.core.controller import PlayerController
+    from iceplayer.ui import main_window as player_mod
     monkeypatch.setattr(player_mod, "QApplication", SimpleNamespace(quit=lambda: None))
-    p = player_mod.IcePlayer(tmp_path / "state.json")
+    p = player_mod.IcePlayer(PlayerController(tmp_path / "state.json"))
     yield p
     p.unload()
     p.close()

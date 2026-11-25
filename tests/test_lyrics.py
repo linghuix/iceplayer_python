@@ -1,4 +1,5 @@
-"""Tests for iceplayer/lyrics.py — lyric files and the desktop lyric bar.
+"""Tests for lyric files (iceplayer/core/lrc.py), the lrclib.net search
+(iceplayer/core/lrclib.py) and the desktop lyric bar (iceplayer/ui/lyric_window.py).
 
 What is tested
 --------------
@@ -33,7 +34,8 @@ import pytest
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtGui import QContextMenuEvent
 
-from iceplayer.lyrics import Lyrics, LyricWindow, _decode, load_lrc_for, parse_lrc
+from iceplayer.core.lrc import Lyrics, _decode, load_lrc_for, parse_lrc
+from iceplayer.ui.lyric_window import LyricWindow
 
 
 # =============================================================== _decode (bytes -> text)
@@ -210,8 +212,8 @@ def test_lyric_window_context_menu_hides(qapp):
 
 
 # =============================================================== 6. online lyrics (lrclib.net)
-from iceplayer.lyrics import (pick_lyrics, save_lrc_for, search_lrclib,  # noqa: E402
-                              search_terms)
+from iceplayer.core.lrc import save_lrc_for  # noqa: E402
+from iceplayer.core.lrclib import pick_lyrics, search_lrclib, search_terms  # noqa: E402
 
 SUNNY = "[00:28.90] 故事的小黃花\n[00:32.73] 從出生那年就飄著\n"
 LIVE = "[00:01.00] live version\n"

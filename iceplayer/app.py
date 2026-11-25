@@ -1,4 +1,8 @@
-"""Entry point: application start-up and the "only one player at a time" rule.
+"""Entry point (composition root): application start-up, wiring the business layer to
+the windows, and the "only one player at a time" rule.
+
+``main`` creates the ``PlayerController`` (``iceplayer.core``, it restores the saved
+playlist) and then the main window on top of it (``iceplayer.ui``).
 
 How the single-instance rule works:
 1. On start, ``send_to_running_instance`` tries to connect to a local pipe named
@@ -18,8 +22,10 @@ from PySide6.QtGui import QFont, QIcon
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import QApplication
 
-from .player import IcePlayer
-from .widgets import FONT_FAMILY, res
+from .core.controller import PlayerController
+from .ui.main_window import IcePlayer
+from .ui.widgets import FONT_FAMILY, res
+
 
 def _app_dir() -> Path:
     """Find the folder the program lives in.
@@ -238,7 +244,8 @@ def main() -> int:
     if send_to_running_instance(file_arg):
         return 0
 
-    player = IcePlayer(STATE_FILE)
+    controller = PlayerController(STATE_FILE)
+    player = IcePlayer(controller)
     start_server(player)
     player.show()
     if file_arg:

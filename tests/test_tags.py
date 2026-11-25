@@ -1,4 +1,4 @@
-"""Tests for iceplayer/tags.py — reading title / artist / album with mutagen.
+"""Tests for iceplayer/core/tags.py — reading title / artist / album with mutagen.
 
 What is tested
 --------------
@@ -25,7 +25,7 @@ import pytest
 from mutagen.id3 import ID3, TALB, TIT2, TPE1, TPE2, TPUB
 
 from conftest import make_mp3, make_wav
-from iceplayer.tags import Tags, decode_legacy, fallback_encoding, read_tags
+from iceplayer.core.tags import Tags, decode_legacy, fallback_encoding, read_tags
 
 # The tags of the reported file "松田聖子 - Rock’n Rouge.mp3" (all marked Latin-1):
 # title with GBK ’ (A1 AF), artist 松田聖子 where 聖 is GBK C2 7D (second byte = "}"),
