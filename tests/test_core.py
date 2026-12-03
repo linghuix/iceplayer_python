@@ -132,9 +132,11 @@ def test_playback_starts_stopped(qapp):
     assert pb.is_stopped()
 
 
-def test_playback_pause_fades_out(qapp, songs):
-    """Playing a song, then pause_with_fade: the volume drops step by step, playback
-    pauses, and the user volume is restored afterwards."""
+def test_playback_pause_fades_out_and_stays_silent(qapp, songs):
+    """Playing a song, then pause_with_fade: the volume falls, playback pauses, and the
+    output stays silent while paused (the user volume 80 is kept and comes back when
+    playback resumes). Restoring full volume at the moment of pausing let sound still
+    buffered for the speakers come out loud: the harsh click at the end of the fade."""
     pb = PlaybackController()
     pb.set_volume(80)
     playing = record(pb.playing_changed)
@@ -143,8 +145,67 @@ def test_playback_pause_fades_out(qapp, songs):
     pb.pause_with_fade()
     assert pb.is_fading()
     assert wait_until(pb.is_paused)
-    assert not pb.is_fading() and abs(pb.audio.volume() - 0.8) < 0.01
-    assert playing[0] is True and playing[-1] is False
+    assert not pb.is_fading() and pb.audio.volume() == 0.0 and pb.volume() == 80
+    process(200)
+    assert pb.audio.volume() == 0.0                       # still silent while paused
+    pb.play()
+    assert abs(pb.audio.volume() - 0.8) < 0.01            # the next Play isn't silent
+    assert playing[0] is True and False in playing
+    pb.unload()
+
+
+def test_volume_change_while_paused_applies_on_resume(qapp):
+    """Moving the volume slider while paused after a fade doesn't unmute the output;
+    the new volume is used when playback resumes."""
+    pb = PlaybackController()
+    pb.set_volume(80)
+    pb._fade_elapsed_ms = lambda: 1000            # fade finished
+    pb._fade_step()
+    assert pb.audio.volume() == 0.0
+    pb.set_volume(30)
+    assert pb.volume() == 30 and pb.audio.volume() == 0.0
+    pb.play()
+    assert abs(pb.audio.volume() - 0.3) < 0.01
+    pb.unload()
+
+
+def test_fade_falls_evenly_in_decibels(qapp):
+    """The fade lowers the level evenly in decibels (how ears hear loudness), from full
+    volume to FADE_FLOOR_DB (-60 dB) over FADE_DURATION_MS: at 25/50/75 % of the time
+    the level is -15/-30/-45 dB. Lowering the raw gain evenly instead sounds like
+    nothing happens and then a sudden drop. At 100 % the output is silent and
+    playback pauses; stopping the fade restores the user volume."""
+    from iceplayer.core import playback as pb_mod
+    pb = PlaybackController()
+    pb.set_volume(100)
+    pb._fade_start_db = pb_mod.gain_to_db(pb.audio.volume())
+    gains = []
+    for percent in range(0, 100, 5):
+        pb._fade_elapsed_ms = lambda p=percent: pb_mod.FADE_DURATION_MS * p / 100
+        pb._fade_step()
+        gains.append(pb.audio.volume())
+        expected_db = pb_mod.FADE_FLOOR_DB * percent / 100
+        assert abs(pb_mod.gain_to_db(pb.audio.volume()) - expected_db) < 0.2, percent
+    assert gains == sorted(gains, reverse=True) and gains[0] > 0.99
+    pb._fade_elapsed_ms = lambda: pb_mod.FADE_DURATION_MS
+    pb._fade_step()
+    assert pb.audio.volume() == 0.0 and not pb.is_fading() and pb._silent_while_paused
+    pb.unload()
+    assert not pb._silent_while_paused and abs(pb.audio.volume() - 1.0) < 0.01
+
+
+def test_fade_starts_from_the_user_volume(qapp):
+    """At volume 50 (-6 dB) the fade starts at -6 dB and still ends at -60 dB."""
+    from iceplayer.core import playback as pb_mod
+    pb = PlaybackController()
+    pb.set_volume(50)
+    pb._fade_start_db = pb_mod.gain_to_db(pb.audio.volume())
+    pb._fade_elapsed_ms = lambda: 0
+    pb._fade_step()
+    assert abs(pb_mod.gain_to_db(pb.audio.volume()) - pb_mod.gain_to_db(0.5)) < 0.1
+    pb._fade_elapsed_ms = lambda: pb_mod.FADE_DURATION_MS * 0.999
+    pb._fade_step()
+    assert abs(pb_mod.gain_to_db(pb.audio.volume()) - pb_mod.FADE_FLOOR_DB) < 0.2
     pb.unload()
 
 

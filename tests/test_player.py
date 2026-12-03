@@ -447,8 +447,9 @@ def test_play_clicked_with_empty_list_does_nothing(player):
 
 
 def test_pause_fades_then_pauses_and_restores_volume(player, songs):
-    """Pause fades the sound out (~1 s) before pausing, then puts the volume back to 80
-    so the next Play isn't silent."""
+    """Pause fades the sound out (~1 s) before pausing; the output stays silent while
+    paused (no harsh sound at the end), and Play brings the volume back to 80 so the
+    next Play isn't silent."""
     player.add_files(songs)
     player.set_volume(80)
     player.play_index(1)
@@ -456,8 +457,10 @@ def test_pause_fades_then_pauses_and_restores_volume(player, songs):
     player.pause_clicked()
     assert player.controller.playback._fade_timer.isActive()
     assert wait_until(lambda: player.media.playbackState() == QMediaPlayer.PausedState, 3000)
-    assert abs(player.audio.volume() - 0.8) < 0.01
+    assert player.audio.volume() == 0.0 and player.controller.volume() == 80
     assert player.play_button.isVisibleTo(player)
+    player.play_clicked()
+    assert abs(player.audio.volume() - 0.8) < 0.01
 
 
 def test_resume_after_pause(player, songs):
