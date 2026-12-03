@@ -41,7 +41,7 @@ python run.py "D:/Music/song.mp3"
   text, light-blue selection) and its background opacity are set in code, not taken
   from the Windows theme, and the app always uses light colours even when Windows is
   in dark mode. Make the list see-through by changing `PLAYLIST_ALPHA` in
-  `iceplayer/player.py` (255 = solid, the default; 0 = invisible). As in the
+  `iceplayer/ui/main_window.py` (255 = solid, the default; 0 = invisible). As in the
   original, the whole window is 90% opaque on top of that (`setWindowOpacity(0.9)`).
 - Desktop lyrics: an always-on-top bar that reads `song.lrc` next to the song file.
   UTF-8, UTF-16 and GBK files are all supported. Right-click the bar to hide it.
@@ -65,7 +65,7 @@ python run.py "D:/Music/song.mp3"
   not), the one chosen and where the `.lrc` was saved. The packaged exe has no
   console and prints nothing.
 - Title, artist and album are read with [mutagen](https://mutagen.readthedocs.io)
-  (`iceplayer/tags.py`), which also keeps every artist of a song ("李宇春/张杰").
+  (`iceplayer/core/tags.py`), which also keeps every artist of a song ("李宇春/张杰").
   Old Chinese/Japanese tags are repaired: many MP3s store GBK or Shift-JIS bytes in
   tags marked Latin-1, which Qt shows as "ËÉÌïÂ}×Ó" instead of 松田聖子. A few bytes
   are valid GBK, Big5 and Shift-JIS at the same time, so no detector can tell them
@@ -98,7 +98,7 @@ python run.py "D:/Music/song.mp3"
 
 ```bash
 pip install -r requirements-dev.txt
-python -m pytest            # 436 tests, about 75 s
+python -m pytest            # 491 tests, about 75 s
 python -m pytest tests/test_lyrics.py -v    # one file, verbose
 ```
 
@@ -113,6 +113,8 @@ your real `IceList.json` and never talk to a player you have open.
 | `tests/test_widgets.py` | every skin image, hover buttons, scrolling title, volume popup, window dragging |
 | `tests/test_player.py` | playlist add/remove/clear, dialogs, right-click menu, play/pause/fade, next/prev, end-of-song per mode, progress slider (follows playback, drag to seek, click jumps to the mouse), real-world MP3s (ID3 tags, garbled GBK tags incl. the reported 松田聖子 file, embedded cover, LAME header), lyrics sync, online lyrics from the lyric button (searching message, saved .lrc, not found / failed / retry, answer for a previous song ignored), cover art, drag & drop, saving on close |
 | `tests/test_tags.py` | reading tags with mutagen: GBK / Shift-JIS / UTF-8 tags marked Latin-1 (the garbled-artist bug), real Latin-1 names untouched, Big5 fallback, several artists, album artist, files without tags |
+| `tests/test_core.py` | the business layer without any window: SongLibrary, PlaybackController, LyricService (search rules), PlayerController (state, play modes, SongInfo) |
+| `tests/test_architecture.py` | module boundaries: core/ never imports the interface, side windows don't depend on the main window |
 | `tests/test_mini.py` | about dialog, mini window buttons and menu, syncing with the main window |
 | `tests/test_app.py` | single-instance handoff from a second process, where the playlist is saved, the real `run.py` / `python -m iceplayer` launchers |
 | `tests/test_build.py` | the MSI builder (files, folders, shortcuts, upgrade rules, every wizard dialog and button), `build.py` helpers (version checks, portable naming, clean build PATH, no bundled ICU, stopping the single-file exe's process tree), the release workflow's upload pattern |
@@ -238,14 +240,24 @@ docs/screenshot.png     README picture; docs/make_screenshot.py regenerates it
 IcePlayer.spec          PyInstaller recipe: folder version (used by the MSI)
 IcePlayer-onefile.spec  PyInstaller recipe: single-file portable exe (build.py --onefile)
 run.py                  launcher
-iceplayer/app.py        startup + single-instance (QLocalServer)
-iceplayer/player.py     main window and playback
-iceplayer/playlist.py   play-mode logic, saving
-iceplayer/lyrics.py     LRC parser, lrclib.net search, desktop lyric window
-iceplayer/mini.py       mini window + about dialog
-iceplayer/tags.py       title/artist/album via mutagen, repairs old GBK/Shift-JIS tags
-iceplayer/widgets.py    hover buttons, scrolling label, seek slider, volume button, dragging
+iceplayer/app.py        startup: creates the controller, then the main window; single instance
+iceplayer/core/         business layer (no widgets; talks to the windows only through signals)
+  controller.py         PlayerController: the one entry point the windows call
+  library.py            SongLibrary: the playlist, current song, missing-file marks
+  playback.py           PlaybackController: QMediaPlayer, play / fade-out pause / seek / volume
+  lyric_service.py      LyricService: local lyrics, online search, the lyric bar's text
+  lrc.py                LRC parsing, reading and writing
+  lrclib.py             lrclib.net search
+  playlist.py           play-mode logic, saving IceList.json
+  tags.py               title/artist/album via mutagen, repairs old GBK/Shift-JIS tags
+iceplayer/ui/           interface layer: one module per window, only display + forwarding
+  main_window.py        main window
+  mini_window.py        mini window
+  lyric_window.py       desktop lyric bar
+  about_dialog.py       about box
+  widgets.py            hover buttons, scrolling label, seek slider, volume button, dragging
 iceplayer/resources/    skin images (from the original IcePlayer, see Credits)
+docs/design-docs/architecture.md   module responsibilities, interfaces and data-flow diagrams
 ```
 
 ## Credits

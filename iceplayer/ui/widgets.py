@@ -1,6 +1,6 @@
 """Reusable widgets and shared styling used by all windows.
 
-* ``res`` / ``pixmap``   locate and load skin images from ``iceplayer/resources``.
+* ``resource_path`` / ``pixmap``  locate and load skin images from ``iceplayer/resources``.
 * ``IceButton``          flat image button that highlights on mouse hover.
 * ``ScrollingLabel``     label that scrolls (marquee) long song titles.
 * ``SeekSlider``         slider whose knob jumps straight to where you click.
@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (QLabel, QMenu, QPushButton, QSlider, QStyle,
                                QWidget, QWidgetAction)
 
 #: Folder holding the skin images (also bundled into the .exe by IcePlayer.spec).
-RES_DIR = Path(__file__).resolve().parent / "resources"
+RESOURCE_DIR = Path(__file__).resolve().parent.parent / "resources"   # iceplayer/resources
 #: Font used throughout the UI (微软雅黑, as in the original).
 FONT_FAMILY = "Microsoft YaHei"
 
@@ -45,7 +45,7 @@ MENU_STYLE = (
 TRANSPARENT_BUTTON = "QPushButton{background:transparent;border:0px;}"
 
 
-def res(name: str) -> str:
+def resource_path(name: str) -> str:
     """Build the full path of a skin image.
 
     Args:
@@ -54,7 +54,7 @@ def res(name: str) -> str:
     Returns:
         The absolute path as a string (works both from source and from the .exe).
     """
-    return str(RES_DIR / name)
+    return str(RESOURCE_DIR / name)
 
 
 def pixmap(name: str) -> QPixmap:
@@ -66,7 +66,7 @@ def pixmap(name: str) -> QPixmap:
     Returns:
         The image as a QPixmap (``isNull()`` is True if the file is missing).
     """
-    return QPixmap(res(name))
+    return QPixmap(resource_path(name))
 
 
 class IceButton(QPushButton):
@@ -83,8 +83,8 @@ class IceButton(QPushButton):
             icon_size:  Image size as ``(width, height)`` or a QSize.
         """
         super().__init__(parent)
-        self._normal = QIcon(res(icon))
-        self._hover = QIcon(res(hover_icon)) if hover_icon else self._normal
+        self._normal = QIcon(resource_path(icon))
+        self._hover = QIcon(resource_path(hover_icon)) if hover_icon else self._normal
         self.setIcon(self._normal)
         self.setIconSize(QSize(*icon_size) if isinstance(icon_size, tuple) else icon_size)
         self.setFlat(True)
@@ -125,7 +125,7 @@ class ScrollingLabel(QLabel):
         """
         super().__init__(parent)
         self._text = ""
-        self._pos = 0
+        self._position = 0
         self._timer = QTimer(self)
         self._timer.timeout.connect(self._tick)
 
@@ -136,7 +136,7 @@ class ScrollingLabel(QLabel):
             text:        Full text to scroll.
             interval_ms: Time between scroll steps in milliseconds.
         """
-        self._text, self._pos = text, 0
+        self._text, self._position = text, 0
         self.setText(text)
         self._timer.start(interval_ms)
 
@@ -147,10 +147,10 @@ class ScrollingLabel(QLabel):
     def _tick(self):
         """Timer callback: show the text from the next character on; wrap to the start
         after the text has scrolled away completely."""
-        if self._pos > len(self._text):
-            self._pos = 0
-        self.setText(self._text[self._pos:])
-        self._pos += 1
+        if self._position > len(self._text):
+            self._position = 0
+        self.setText(self._text[self._position:])
+        self._position += 1
 
 
 class SeekSlider(QSlider):
@@ -172,20 +172,20 @@ class SeekSlider(QSlider):
             The value whose knob centre would sit at ``x``, limited to
             ``minimum()``..``maximum()`` (clicks past either end give the end value).
         """
-        opt = QStyleOptionSlider()
-        self.initStyleOption(opt)
+        option = QStyleOptionSlider()
+        self.initStyleOption(option)
         style = self.style()
-        groove = style.subControlRect(QStyle.CC_Slider, opt, QStyle.SC_SliderGroove, self)
-        handle = style.subControlRect(QStyle.CC_Slider, opt, QStyle.SC_SliderHandle, self)
+        groove = style.subControlRect(QStyle.CC_Slider, option, QStyle.SC_SliderGroove, self)
+        handle = style.subControlRect(QStyle.CC_Slider, option, QStyle.SC_SliderHandle, self)
         span = groove.width() - handle.width()
-        pos = x - groove.x() - handle.width() // 2
-        return QStyle.sliderValueFromPosition(self.minimum(), self.maximum(), pos, max(1, span))
+        offset = x - groove.x() - handle.width() // 2
+        return QStyle.sliderValueFromPosition(self.minimum(), self.maximum(), offset, max(1, span))
 
     def _handle_rect(self):
         """Returns: the knob's current rectangle, in pixels inside the slider."""
-        opt = QStyleOptionSlider()
-        self.initStyleOption(opt)
-        return self.style().subControlRect(QStyle.CC_Slider, opt, QStyle.SC_SliderHandle, self)
+        option = QStyleOptionSlider()
+        self.initStyleOption(option)
+        return self.style().subControlRect(QStyle.CC_Slider, option, QStyle.SC_SliderHandle, self)
 
     def mousePressEvent(self, event):
         """Qt callback: a left-click away from the knob moves the knob to the mouse first.
@@ -297,15 +297,15 @@ class PlaylistTable(QTableWidget):
             event: Paint event; only its rectangle is repainted.
         """
         area = event.rect()
-        p = QPainter(self.viewport())
-        p.setCompositionMode(QPainter.CompositionMode_Source)
-        p.fillRect(area, self._odd)                                # empty area + odd rows
+        painter = QPainter(self.viewport())
+        painter.setCompositionMode(QPainter.CompositionMode_Source)
+        painter.fillRect(area, self._odd)                                # empty area + odd rows
         width = self.viewport().width()
         for row in range(0, self.rowCount(), 2):                   # even rows: stripes
             top, height = self.rowViewportPosition(row), self.rowHeight(row)
             if top + height >= area.top() and top <= area.bottom():
-                p.fillRect(0, top, width, height, self._even)
-        p.end()
+                painter.fillRect(0, top, width, height, self._even)
+        painter.end()
         super().paintEvent(event)                                  # text, selection, focus
 
 

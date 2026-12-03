@@ -1,8 +1,8 @@
-"""Tests for iceplayer/widgets.py — the small building blocks every window uses.
+"""Tests for iceplayer/ui/widgets.py — the small building blocks every window uses.
 
 What is tested
 --------------
-1. Skin images     ``res()`` / ``pixmap()`` find every image the windows load, and the
+1. Skin images     ``resource_path()`` / ``pixmap()`` find every image the windows load, and the
                    window backgrounds have the sizes the windows are drawn at.
 2. ``IceButton``   The flat image buttons: swap to the highlight image on mouse hover,
                    back on leave, no highlight when disabled, emit ``clicked``.
@@ -36,9 +36,9 @@ from PySide6.QtGui import QEnterEvent, QImage, QMouseEvent, QPainter
 from PySide6.QtWidgets import QStyle, QStyleOptionViewItem, QWidget
 
 from conftest import process, wait_until
-from iceplayer.widgets import (RES_DIR, SLIDER_STYLE, DraggableMixin, IceButton,
+from iceplayer.ui.widgets import (RESOURCE_DIR, SLIDER_STYLE, DraggableMixin, IceButton,
                                NoFocusDelegate, ScrollingLabel, SeekSlider, VolumeButton,
-                               pixmap, res)
+                               pixmap, resource_path)
 
 # Every image file the app loads. Buttons come in pairs: normal + "_hover".
 ALL_IMAGES = [
@@ -50,8 +50,8 @@ ALL_IMAGES = [
 
 # =============================================================== skin images
 def test_res_points_into_resources_dir():
-    """``res("play.png")`` resolves to iceplayer/resources/play.png."""
-    assert Path(res("play.png")) == RES_DIR / "play.png"
+    """``resource_path("play.png")`` resolves to iceplayer/resources/play.png."""
+    assert Path(resource_path("play.png")) == RESOURCE_DIR / "play.png"
 
 
 @pytest.mark.parametrize("name", ALL_IMAGES)
@@ -142,7 +142,7 @@ def test_scrolling_label_timer_runs_and_stops(qapp):
     """
     label = ScrollingLabel()
     label.set_scrolling_text("abcdef", interval_ms=10)
-    assert wait_until(lambda: label._pos > 1, 2000)
+    assert wait_until(lambda: label._position > 1, 2000)
     assert label.text() != "abcdef"
     label.stop()
     assert not label._timer.isActive()
@@ -157,7 +157,7 @@ def test_scrolling_label_restart_resets_position(qapp):
     label.set_scrolling_text("hello", 10000)
     label._tick(); label._tick(); label._tick()
     label.set_scrolling_text("world", 10000)
-    assert label._pos == 0 and label.text() == "world"
+    assert label._position == 0 and label.text() == "world"
 
 
 # =============================================================== SeekSlider
@@ -287,7 +287,7 @@ def test_no_focus_delegate_strips_focus_flag(qapp):
     option.state = QStyle.State_HasFocus | QStyle.State_Selected
     img = QImage(10, 10, QImage.Format_ARGB32)
     painter = QPainter(img)
-    with patch("iceplayer.widgets.QStyledItemDelegate.paint", spy):
+    with patch("iceplayer.ui.widgets.QStyledItemDelegate.paint", spy):
         NoFocusDelegate().paint(painter, option, QModelIndex())
     painter.end()
     assert not (seen["state"] & QStyle.State_HasFocus)

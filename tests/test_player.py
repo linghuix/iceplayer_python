@@ -1,8 +1,9 @@
-"""Tests for iceplayer/player.py — the 400x600 main window (IcePlayer).
+"""Tests for the 400x600 main window (iceplayer/ui/main_window.py) and the controller
+behind it (iceplayer/core/: controller, library, playback, lyric_service).
 
 What is tested (sections below follow this order)
 -------------------------------------------------
-1.  ``fmt_ms``             Time label format (mm:ss).
+1.  ``format_time``        Time label format (mm:ss).
 2.  Start-up               Empty window looks right; saved playlist/volume/mode come back.
 3.  Playlist editing       Add (no duplicates, missing files marked 失效), remove, clear,
                            striped row colours, playlist saved after each change.
@@ -51,9 +52,11 @@ from PySide6.QtMultimedia import QMediaPlayer
 from PySide6.QtWidgets import QApplication, QSlider, QStyle, QStyleOptionSlider
 
 from conftest import make_jpeg, make_mp3, make_wav, process, wait_until
-from iceplayer import player as player_mod
-from iceplayer.player import INVALID, ROW_EVEN, ROW_ODD, IcePlayer, fmt_ms
-from iceplayer.playlist import PlayMode
+from iceplayer.core import lyric_service
+from iceplayer.core.controller import PlayerController
+from iceplayer.core.playlist import PlayMode
+from iceplayer.ui import main_window as player_mod
+from iceplayer.ui.main_window import INVALID, ROW_EVEN, ROW_ODD, IcePlayer, format_time
 
 
 # --------------------------------------------------------------- small helpers
@@ -74,12 +77,12 @@ def wait_playing(p, row=None):
         assert p.current_index == row
 
 
-# =============================================================== 1. fmt_ms
-@pytest.mark.parametrize("ms, text", [(0, "00:00"), (999, "00:00"), (1000, "00:01"),
+# =============================================================== 1. format_time
+@pytest.mark.parametrize("milliseconds, text", [(0, "00:00"), (999, "00:00"), (1000, "00:01"),
                                       (61000, "01:01"), (3599000, "59:59"), (-50, "00:00")])
-def test_fmt_ms(ms, text):
+def test_format_time(milliseconds, text):
     """Milliseconds -> "mm:ss"; partial seconds round down, negatives show 00:00."""
-    assert fmt_ms(ms) == text
+    assert format_time(milliseconds) == text
 
 
 # =============================================================== 2. start-up
@@ -103,7 +106,7 @@ def test_init_does_not_wipe_saved_state(qapp, tmp_path, songs):
     empty one before it has been loaded."""
     state = tmp_path / "s.json"
     state.write_text(json.dumps({"files": songs, "volume": 30, "mode": 1}), encoding="utf-8")
-    p = IcePlayer(state)
+    p = IcePlayer(PlayerController(state))
     assert json.loads(state.read_text(encoding="utf-8"))["files"] == songs
     p.deleteLater()
 
@@ -112,7 +115,7 @@ def test_restores_saved_state(qapp, tmp_path, songs):
     """Playlist, volume (30 -> audio 0.30) and play mode (随机播放) are restored from the file."""
     state = tmp_path / "s.json"
     state.write_text(json.dumps({"files": songs, "volume": 30, "mode": 3}), encoding="utf-8")
-    p = IcePlayer(state)
+    p = IcePlayer(PlayerController(state))
     assert p.files == [str(Path(s)) for s in songs]
     assert p.volume_button.volume() == 30
     assert abs(p.audio.volume() - 0.30) < 0.01
@@ -185,7 +188,7 @@ def test_rows_alternate_colours(player, songs):
 def test_remove_row_before_current(player, songs):
     """Removing a song above the playing one shifts the playing index up by one."""
     player.add_files(songs)
-    player.current_index = 2
+    player.controller.library.set_current(2)
     player.remove_row(0)
     assert player.current_index == 1 and names(player) == ["测试歌曲", "gamma"]
 
@@ -193,7 +196,7 @@ def test_remove_row_before_current(player, songs):
 def test_remove_row_after_current(player, songs):
     """Removing a song below the playing one leaves the playing index alone."""
     player.add_files(songs)
-    player.current_index = 0
+    player.controller.library.set_current(0)
     player.remove_row(2)
     assert player.current_index == 0 and len(player.files) == 2
 
@@ -273,7 +276,7 @@ def test_playlist_ignores_dark_system_palette(qapp, tmp_path, songs, monkeypatch
         dark.setColor(role, QColor(name))
     qapp.setPalette(dark)
     try:
-        p = IcePlayer(tmp_path / "s.json")
+        p = IcePlayer(PlayerController(tmp_path / "s.json"))
         p.add_files(songs)
         p.show()
         process(50)
@@ -444,14 +447,14 @@ def test_play_clicked_with_empty_list_does_nothing(player):
 
 
 def test_pause_fades_then_pauses_and_restores_volume(player, songs):
-    """Pause fades the sound out (~0.3 s) before pausing, then puts the volume back to 80
+    """Pause fades the sound out (~1 s) before pausing, then puts the volume back to 80
     so the next Play isn't silent."""
     player.add_files(songs)
     player.set_volume(80)
     player.play_index(1)
     wait_playing(player)
     player.pause_clicked()
-    assert player._fade_timer.isActive()
+    assert player.controller.playback._fade_timer.isActive()
     assert wait_until(lambda: player.media.playbackState() == QMediaPlayer.PausedState, 3000)
     assert abs(player.audio.volume() - 0.8) < 0.01
     assert player.play_button.isVisibleTo(player)
@@ -475,8 +478,8 @@ def test_play_during_fade_cancels_fade(player, songs):
     wait_playing(player)
     player.pause_clicked()
     player.play_clicked()   # still playing, fade in progress
-    player._stop_fade()
-    assert not player._fade_timer.isActive()
+    player.controller.playback._stop_fade()
+    assert not player.controller.playback._fade_timer.isActive()
     assert abs(player.audio.volume() - 1.0) < 0.01
 
 
@@ -563,7 +566,7 @@ def test_end_of_song_single_mode_stops(player, songs):
     """单曲播放: at the end of a song nothing new starts."""
     player.add_files(songs)
     player.play_index(0)
-    player._on_media_status(QMediaPlayer.EndOfMedia)
+    player.controller.playback._on_media_status(QMediaPlayer.EndOfMedia)
     assert player.current_index == 0
 
 
@@ -572,7 +575,7 @@ def test_end_of_song_list_loop_advances(player, songs):
     player.add_files(songs)
     player.set_play_mode(PlayMode.LIST_LOOP)
     player.play_index(2)
-    player._on_media_status(QMediaPlayer.EndOfMedia)
+    player.controller.playback._on_media_status(QMediaPlayer.EndOfMedia)
     assert player.current_index == 0
 
 
@@ -583,7 +586,7 @@ def test_end_of_song_single_loop_restarts(player, songs):
     player.play_index(1)
     wait_playing(player)
     with patch.object(player.media, "setPosition") as set_pos:
-        player._on_media_status(QMediaPlayer.EndOfMedia)
+        player.controller.playback._on_media_status(QMediaPlayer.EndOfMedia)
     set_pos.assert_called_once_with(0)
     assert player.current_index == 1
 
@@ -593,7 +596,7 @@ def test_end_of_song_random_picks_other(player, songs):
     player.add_files(songs)
     player.set_play_mode(PlayMode.RANDOM)
     player.play_index(1)
-    player._on_media_status(QMediaPlayer.EndOfMedia)
+    player.controller.playback._on_media_status(QMediaPlayer.EndOfMedia)
     assert player.current_index in (0, 2)
 
 
@@ -645,7 +648,7 @@ def test_duration_sets_slider(player):
 def test_position_updates_slider_and_time(player):
     """While playing, the bar and the time label follow the position (65 s -> "01:05")."""
     player._on_duration(100000)
-    player._on_position(65000)
+    player.controller.playback.position_changed.emit(65000)
     assert player.progress.value() == 65000 and player.time_label.text() == "01:05"
 
 
@@ -654,7 +657,7 @@ def test_position_does_not_move_slider_while_dragging(player):
     player._on_duration(100000)
     player.progress.setValue(10)
     player.progress.setSliderDown(True)
-    player._on_position(50000)
+    player.controller.playback.position_changed.emit(50000)
     assert player.progress.value() == 10
     player.progress.setSliderDown(False)
 
@@ -1034,7 +1037,7 @@ def test_metadata_fallbacks(player, songs):
 
 def test_metadata_ignored_when_nothing_selected(player):
     """A stray metadata signal with no current song leaves the placeholders alone."""
-    player._on_metadata()
+    player.controller._on_metadata()
     assert player.name_label.text() == "Name"
 
 
@@ -1051,9 +1054,9 @@ def test_lyrics_loaded_and_follow_position(player, songs):
     player.add_files(songs)
     player.play_index(1)
     assert player.lyrics
-    player._on_position(100)
+    player.controller.playback.position_changed.emit(100)
     assert player.lyric_window.text() == "第一行"
-    player._on_position(900)
+    player.controller.playback.position_changed.emit(900)
     assert player.lyric_window.text() == "第二行"
 
 
@@ -1070,7 +1073,7 @@ def test_song_without_lyrics_shows_title(player, songs):
     player.play_index(0)
     assert not player.lyrics
     assert player.lyric_window.text() == "alpha"
-    player._on_position(500)
+    player.controller.playback.position_changed.emit(500)
     assert player.lyric_window.text() == "alpha"
 
 
@@ -1093,7 +1096,7 @@ def test_reset_info(player, songs):
     """Resetting (after clear/remove) brings back the placeholders and the app name in the lyric bar."""
     player.add_files(songs)
     player.play_index(1)
-    player._reset_info()
+    player.controller._clear_song()
     assert player.name_label.text() == "Name" and not player.lyrics
     assert player.lyric_window.text() == "冰点播放器" and player.time_label.text() == "00:00"
 
@@ -1148,7 +1151,7 @@ def test_lyric_button_searches_online_and_saves_lrc(player, songs, music_dir, lr
     player.add_files(songs)
     player.play_index(0)
     player.lyric_button.click()
-    assert player.lyric_window.text() == player_mod.LYRIC_SEARCHING
+    assert player.lyric_window.text() == lyric_service.LYRIC_SEARCHING
     assert wait_until(lambda: bool(player.lyrics))
     assert player.lyric_window.text() == "网上的第一行"
     assert lrclib.requests[0]["track_name"] == "alpha"
@@ -1177,7 +1180,7 @@ def test_hiding_lyric_bar_does_not_search(player, songs, lrclib):
     player.add_files(songs)
     player.play_index(0)
     player.toggle_lyrics()
-    assert wait_until(lambda: player.lyric_window.text() == player_mod.LYRIC_NOT_FOUND)
+    assert wait_until(lambda: player.lyric_window.text() == lyric_service.LYRIC_NOT_FOUND)
     player.toggle_lyrics()
     process(200)
     assert len(lrclib.requests) == 1
@@ -1189,7 +1192,7 @@ def test_lyrics_not_found_is_not_searched_again(player, songs, music_dir, lrclib
     player.add_files(songs)
     player.play_index(0)
     player.toggle_lyrics()
-    assert wait_until(lambda: player.lyric_window.text() == player_mod.LYRIC_NOT_FOUND)
+    assert wait_until(lambda: player.lyric_window.text() == lyric_service.LYRIC_NOT_FOUND)
     player.toggle_lyrics()
     player.toggle_lyrics()
     process(300)
@@ -1198,7 +1201,7 @@ def test_lyrics_not_found_is_not_searched_again(player, songs, music_dir, lrclib
 
 
 @pytest.mark.parametrize("lrc, error, message", [
-    (None, "", player_mod.LYRIC_NOT_FOUND), (None, "timed out", player_mod.LYRIC_FAILED)],
+    (None, "", lyric_service.LYRIC_NOT_FOUND), (None, "timed out", lyric_service.LYRIC_FAILED)],
     ids=["not-found", "failed"])
 def test_search_message_survives_late_tags(player, songs, lrc, error, message):
     """The song's tags can arrive after the search has ended. They must not replace
@@ -1208,9 +1211,9 @@ def test_search_message_survives_late_tags(player, songs, lrc, error, message):
     message is still shown. A new song shows its own title again."""
     player.add_files(songs)
     player.play_index(0)
-    player._lyric_message_shown = True       # as set by search_online_lyrics
-    player._on_online_lyrics(songs[0], lrc, error)
-    player._on_metadata()
+    player.controller.lyrics._message_shown = True   # as set by search_online
+    player.controller.lyrics._on_online_lyrics(songs[0], lrc, error)
+    player.controller._on_metadata()
     assert player.lyric_window.text() == message
     player.play_index(2)
     assert player.lyric_window.text() == "gamma"
@@ -1223,7 +1226,7 @@ def test_failed_lyric_search_is_retried(player, songs, lrclib):
     player.add_files(songs)
     player.play_index(0)
     player.toggle_lyrics()
-    assert wait_until(lambda: player.lyric_window.text() == player_mod.LYRIC_FAILED)
+    assert wait_until(lambda: player.lyric_window.text() == lyric_service.LYRIC_FAILED)
     lrclib.status = 200
     lrclib.results = [{"syncedLyrics": ONLINE_LRC}]
     player.toggle_lyrics()                   # hide
@@ -1242,7 +1245,7 @@ def test_late_lyrics_for_previous_song_are_ignored(player, songs, music_dir, lrc
     player.play_index(0)
     player.toggle_lyrics()
     player.play_index(2)                     # switch before the answer arrives
-    assert wait_until(lambda: player.lyric_window.text() == player_mod.LYRIC_NOT_FOUND)
+    assert wait_until(lambda: player.lyric_window.text() == lyric_service.LYRIC_NOT_FOUND)
     process(300)
     assert [r["track_name"] for r in lrclib.requests] == ["alpha", "gamma"]
     assert not player.lyrics
@@ -1357,7 +1360,7 @@ def test_song_change_to_song_with_lrc_does_not_search(player, songs, lrclib, cap
     import logging
     caplog.set_level(logging.INFO, logger="iceplayer")
     _open_lyric_bar_on(player, songs, 0)
-    assert wait_until(lambda: player.lyric_window.text() == player_mod.LYRIC_NOT_FOUND)
+    assert wait_until(lambda: player.lyric_window.text() == lyric_service.LYRIC_NOT_FOUND)
     player.play_index(1)
     process(AUTO_WAIT + 500)
     assert len(lrclib.requests) == 1                       # only alpha's search
@@ -1382,7 +1385,7 @@ def test_song_change_searches_only_once(player, songs, lrclib):
     _open_lyric_bar_on(player, songs, 1)
     player.play_index(0)
     process(AUTO_WAIT + 800)
-    player._on_metadata()                       # a late, repeated tag signal
+    player.controller._on_metadata()                       # a late, repeated tag signal
     process(300)
     assert [r["track_name"] for r in lrclib.requests] == ["alpha"]
 
@@ -1390,7 +1393,7 @@ def test_song_change_searches_only_once(player, songs, lrclib):
 def test_song_change_backup_timer_searches_without_tags(player, songs, lrclib, monkeypatch):
     """If the tags never arrive, the backup timer still starts the search after
     AUTO_LYRIC_WAIT_MS, using the file name."""
-    monkeypatch.setattr(player, "_on_metadata", lambda: None)   # tags "never arrive"
+    monkeypatch.setattr(player.controller, "_on_metadata", lambda: None)   # tags "never arrive"
     player.media.metaDataChanged.disconnect()
     _open_lyric_bar_on(player, songs, 1)
     player.play_index(2)
@@ -1409,7 +1412,7 @@ def test_closing_bar_cancels_pending_search(player, songs, lrclib):
     assert lrclib.requests == []
 
 
-AUTO_WAIT = player_mod.AUTO_LYRIC_WAIT_MS
+AUTO_WAIT = lyric_service.AUTO_LYRIC_WAIT_MS
 
 # =============================================================== 10. other windows & buttons
 def test_toggle_lyrics(player):

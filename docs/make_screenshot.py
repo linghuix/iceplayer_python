@@ -62,11 +62,12 @@ def render_window(app, music: Path) -> QImage:
         The window as an image with transparency (device pixels).
     """
     from conftest import make_mp3
-    from iceplayer import player as player_mod
     from iceplayer.app import use_light_colors
+    from iceplayer.core.controller import PlayerController
+    from iceplayer.ui.main_window import IcePlayer
 
     use_light_colors(app)
-    player = player_mod.IcePlayer(music / "IceList.json")
+    player = IcePlayer(PlayerController(music / "IceList.json"))
     player.setAttribute(Qt.WA_DontShowOnScreen, True)
     player.audio.setMuted(True)
     paths = [str(make_mp3(music / f"{name}.mp3", 150, title=title, artist=artist, album=album))

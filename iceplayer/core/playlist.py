@@ -63,7 +63,7 @@ def next_index(current: int, count: int, mode: PlayMode, auto: bool) -> int | No
     if auto and mode == PlayMode.SINGLE_LOOP:
         return current
     if mode == PlayMode.RANDOM and count > 1:
-        return random.choice([i for i in range(count) if i != current])
+        return random.choice([row for row in range(count) if row != current])
     return (current + 1) % count
 
 
@@ -82,7 +82,7 @@ def previous_index(current: int, count: int, mode: PlayMode) -> int | None:
     if count == 0:
         return None
     if mode == PlayMode.RANDOM and count > 1:
-        return random.choice([i for i in range(count) if i != current])
+        return random.choice([row for row in range(count) if row != current])
     return (current - 1) % count
 
 
@@ -104,7 +104,7 @@ def load_state(path: Path) -> dict:
     except (OSError, ValueError):
         return state
     if isinstance(data, dict):
-        state["files"] = [p for p in data.get("files", []) if isinstance(p, str)]
+        state["files"] = [path for path in data.get("files", []) if isinstance(path, str)]
         if isinstance(data.get("volume"), int):
             state["volume"] = max(0, min(100, data["volume"]))
         if data.get("mode") in tuple(PlayMode):

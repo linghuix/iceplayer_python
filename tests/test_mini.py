@@ -1,4 +1,5 @@
-"""Tests for iceplayer/mini.py — the About dialog and the mini-mode window.
+"""Tests for the About dialog (iceplayer/ui/about_dialog.py) and the mini-mode window
+(iceplayer/ui/mini_window.py).
 
 What is tested
 --------------
@@ -29,9 +30,9 @@ from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
 from PySide6.QtGui import QContextMenuEvent, QMouseEvent
 
 from conftest import wait_until
-from iceplayer.mini import AboutDialog
-from iceplayer.playlist import PlayMode
-from iceplayer.widgets import IceButton
+from iceplayer.core.playlist import PlayMode
+from iceplayer.ui.about_dialog import AboutDialog
+from iceplayer.ui.widgets import IceButton
 
 
 # =============================================================== AboutDialog
@@ -79,7 +80,7 @@ def test_show_mini_syncs_state(player):
     player.set_play_mode(PlayMode.SINGLE_LOOP)
     player.enter_mini_mode()
     m = player.mini_window
-    assert m.vol_slider.value() == 42
+    assert m.volume_slider.value() == 42
     assert m.mode_group.checkedAction().text() == "单曲循环"
     assert m.play_button.isVisibleTo(m) and not m.pause_button.isVisibleTo(m)
 
@@ -99,7 +100,7 @@ def test_mini_mode_menu_changes_player_mode(player):
 
 def test_mini_volume_slider_sets_player_volume(player):
     """Moving the mini menu's volume slider changes the real audio volume (15 -> 0.15)."""
-    player.mini_window.vol_slider.setValue(15)
+    player.mini_window.volume_slider.setValue(15)
     assert player.volume_button.volume() == 15
     assert abs(player.audio.volume() - 0.15) < 0.01
 
