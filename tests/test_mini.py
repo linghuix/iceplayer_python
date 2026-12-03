@@ -45,6 +45,21 @@ def test_about_dialog(qapp):
     assert not d.grab().isNull()
 
 
+def test_about_shows_version(qapp):
+    """The About box shows the program version from iceplayer/__init__.py ("版本 2.2.1"),
+    centred, one line below the picture's grey text (which ends at y = 266), above the
+    web address (y = 340), inside the box."""
+    from iceplayer import __version__
+    d = AboutDialog()
+    d.show()
+    label = d.version_label
+    assert label.text() == f"版本 {__version__}" and label.isVisible()
+    assert label.alignment() & Qt.AlignHCenter
+    assert label.x() == 0 and label.width() == d.width()          # centred on the box
+    assert 266 < label.y() and label.y() + label.height() < 340
+    d.close()
+
+
 def test_about_close_button(qapp):
     """Clicking the X button (its only IceButton) closes the About box."""
     d = AboutDialog()
