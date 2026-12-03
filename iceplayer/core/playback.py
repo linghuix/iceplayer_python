@@ -1,14 +1,32 @@
-"""Audio playback: load a song, play, pause (with a short fade-out), stop, seek, volume.
+"""Audio playback: load a song, play, pause (with a smooth fade-out), stop, seek, volume.
 
 ``PlaybackController`` wraps Qt's ``QMediaPlayer`` + ``QAudioOutput``. It knows nothing
 about playlists or windows: it plays whatever it is given and reports what happens
 through Qt signals.
 """
-from PySide6.QtCore import QObject, QTimer, QUrl, Signal
+import math
+
+from PySide6.QtCore import QElapsedTimer, QObject, QTimer, QUrl, Signal
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 
-FADE_STEP = 0.01        # volume drop per 10 ms tick when pausing (~1 s from full volume)
-FADE_INTERVAL_MS = 10
+FADE_DURATION_MS = 1000  # pause fade-out length
+FADE_INTERVAL_MS = 10    # how often the fade lowers the volume
+# The fade lowers the level evenly in decibels, from the current volume down to
+# FADE_FLOOR_DB (practically inaudible), then goes silent. Ears hear loudness on a
+# logarithmic (dB) scale, so this sounds like an even fade; lowering the gain
+# (amplitude) evenly sounds like nothing happens for most of the fade and then a sudden
+# drop at the end.
+FADE_FLOOR_DB = -60.0
+
+
+def gain_to_db(gain: float) -> float:
+    """Audio output gain 0-1 -> level in dB (0 dB = full volume; silence = FADE_FLOOR_DB)."""
+    return 20 * math.log10(gain) if gain > 10 ** (FADE_FLOOR_DB / 20) else FADE_FLOOR_DB
+
+
+def db_to_gain(db: float) -> float:
+    """Level in dB -> audio output gain 0-1."""
+    return 10 ** (db / 20)
 
 
 class PlaybackController(QObject):
@@ -58,6 +76,12 @@ class PlaybackController(QObject):
         self.media.errorOccurred.connect(lambda *_: self.error.emit())
         self._fade_timer = QTimer(self, interval=FADE_INTERVAL_MS)
         self._fade_timer.timeout.connect(self._fade_step)
+        self._fade_clock = QElapsedTimer()
+        self._fade_start_db = 0.0
+        # After a fade-out the output stays silent until playback resumes: Qt pauses in
+        # its playback thread a moment later, and sound still buffered for the speakers
+        # must not come out at full volume (that was the harsh click at the end).
+        self._silent_while_paused = False
 
     # ------------------------------------------------------------ control
     def load(self, path: str):
@@ -76,13 +100,17 @@ class PlaybackController(QObject):
         self.media.play()
 
     def pause_with_fade(self):
-        """Fade the volume out over ~1 s, then pause (the C++ version did this with
+        """Fade out over ``FADE_DURATION_MS`` (~1 s), lowering the level evenly in dB, then
+        pause and stay silent until playback resumes (the C++ version did this with
         Sleep()). Ignored if not playing or already fading."""
         if self.is_playing() and not self._fade_timer.isActive():
+            self._fade_start_db = gain_to_db(self.audio.volume())
+            self._fade_clock.start()
             self._fade_timer.start()
 
     def restart(self):
         """Play the loaded song again from the beginning (单曲循环)."""
+        self._stop_fade()
         self.media.setPosition(0)
         self.media.play()
 
@@ -105,7 +133,8 @@ class PlaybackController(QObject):
         self.media.setPosition(position_ms)
 
     def set_volume(self, value: int):
-        """Set the user volume (also applied to the audio output at once).
+        """Set the user volume (applied to the audio output at once, except while paused
+        after a fade-out: then it is applied when playback resumes).
 
         Args:
             value: Volume 0-100 (clamped). Emits ``volume_changed`` if it changed.
@@ -113,7 +142,8 @@ class PlaybackController(QObject):
         value = max(0, min(100, int(value)))
         changed = value != self._volume
         self._volume = value
-        self.audio.setVolume(value / 100)
+        if not self._silent_while_paused:
+            self.audio.setVolume(value / 100)
         if changed:
             self.volume_changed.emit(value)
 
@@ -167,17 +197,28 @@ class PlaybackController(QObject):
         elif status == QMediaPlayer.InvalidMedia:
             self.invalid.emit()
 
+    def _fade_elapsed_ms(self) -> int:
+        """Returns: milliseconds since the fade started (a method so tests can fake it)."""
+        return self._fade_clock.elapsed()
+
     def _fade_step(self):
-        """Fade timer callback (every 10 ms): lower the volume a little; at zero, pause
-        and restore the user's volume."""
-        new_volume = self.audio.volume() - FADE_STEP
-        if new_volume <= 0:
-            self.media.pause()      # pause first, while silent ...
-            self._stop_fade()       # ... then restore the user volume (no loud blip)
+        """Fade timer callback (every 10 ms): set the level for the time elapsed, so it
+        falls evenly in dB from the starting level to ``FADE_FLOOR_DB`` over ``FADE_DURATION_MS``
+        (timer hiccups don't change the length). At the end: silence, then pause, and
+        the output stays silent until playback resumes (``_stop_fade``)."""
+        progress = self._fade_elapsed_ms() / FADE_DURATION_MS
+        if progress >= 1.0:
+            self._fade_timer.stop()
+            self.audio.setVolume(0.0)
+            self._silent_while_paused = True
+            self.media.pause()
         else:
-            self.audio.setVolume(new_volume)
+            level_db = self._fade_start_db + (FADE_FLOOR_DB - self._fade_start_db) * progress
+            self.audio.setVolume(db_to_gain(level_db))
 
     def _stop_fade(self):
-        """Cancel a running fade and set the audio back to the user volume."""
+        """Cancel a running fade, end the silence after a fade-out, and set the audio
+        back to the user volume. Called whenever playback (re)starts or stops."""
         self._fade_timer.stop()
+        self._silent_while_paused = False
         self.audio.setVolume(self._volume / 100)
