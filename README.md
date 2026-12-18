@@ -78,7 +78,10 @@ python run.py "D:/Music/song.mp3"
   file, then the default image.
 - Mini mode: a 100×100 floating button. Right-click it for the menu; double-click
   it to go back to the main window.
-- About dialog: click the logo.
+- About dialog: click the logo. It shows the version and a **检查更新** button that asks
+  GitHub for the latest release: 已是最新版本, or 发现新版本 X.Y.Z with a **下载新版本**
+  button that opens the release page (installer and portable exe). Only GitHub's public
+  release information is requested; each opening of the box starts fresh.
 - Single instance: running it again with a file plays that file in the open window.
 - The playlist, volume and play mode are saved to `IceList.json`: next to `run.py`
   or a portable `IcePlayer.exe`, or in `%LOCALAPPDATA%\IcePlayer\` when installed
@@ -98,7 +101,7 @@ python run.py "D:/Music/song.mp3"
 
 ```bash
 pip install -r requirements-dev.txt
-python -m pytest            # 491 tests, about 75 s
+python -m pytest            # 531 tests, about 90 s
 python -m pytest tests/test_lyrics.py -v    # one file, verbose
 ```
 
@@ -113,9 +116,9 @@ your real `IceList.json` and never talk to a player you have open.
 | `tests/test_widgets.py` | every skin image, hover buttons, scrolling title, volume popup, window dragging |
 | `tests/test_player.py` | playlist add/remove/clear, dialogs, right-click menu, play/pause/fade, next/prev, end-of-song per mode, progress slider (follows playback, drag to seek, click jumps to the mouse), real-world MP3s (ID3 tags, garbled GBK tags incl. the reported 松田聖子 file, embedded cover, LAME header), lyrics sync, online lyrics from the lyric button (searching message, saved .lrc, not found / failed / retry, answer for a previous song ignored), cover art, drag & drop, saving on close |
 | `tests/test_tags.py` | reading tags with mutagen: GBK / Shift-JIS / UTF-8 tags marked Latin-1 (the garbled-artist bug), real Latin-1 names untouched, Big5 fallback, several artists, album artist, files without tags |
-| `tests/test_core.py` | the business layer without any window: SongLibrary, PlaybackController, LyricService (search rules), PlayerController (state, play modes, SongInfo) |
+| `tests/test_core.py` | the business layer without any window: SongLibrary, PlaybackController (fade-out, silent while paused), LyricService (search rules), PlayerController (state, play modes, SongInfo), the GitHub update check |
 | `tests/test_architecture.py` | module boundaries: core/ never imports the interface, side windows don't depend on the main window |
-| `tests/test_mini.py` | about dialog, mini window buttons and menu, syncing with the main window |
+| `tests/test_mini.py` | about dialog (version, update button, fresh on every opening), mini window buttons and menu, syncing with the main window |
 | `tests/test_app.py` | single-instance handoff from a second process, where the playlist is saved, the real `run.py` / `python -m iceplayer` launchers |
 | `tests/test_build.py` | the MSI builder (files, folders, shortcuts, upgrade rules, every wizard dialog and button), `build.py` helpers (version checks, portable naming, clean build PATH, no bundled ICU, stopping the single-file exe's process tree), the release workflow's upload pattern |
 
@@ -148,8 +151,9 @@ started, and prints how long that took. In VS Code, **Ctrl+Shift+B** runs it; **
 `msi.py` with Python's built-in `msilib` (needs Windows and Python 3.12 or older,
 i.e. the `qtapp` env; no extra tools). Double-clicking it opens a setup wizard:
 
-1. **Welcome** → **Choose the install folder** (default `C:\Program Files\IcePlayer`,
-   can be changed) → **Install** → progress bar → **Setup is complete**, with a
+1. **Welcome** → **Choose the install folder** (can be changed; the default is the folder
+   IcePlayer is already installed in, so an update stays where it is, otherwise
+   `C:\Program Files\IcePlayer`) → **Install** → progress bar → **Setup is complete**, with a
    ticked **Launch IcePlayer now** box.
 2. Cancel at any step asks "Are you sure?", then shows "Setup was interrupted.
    Nothing on your computer was changed."
@@ -160,7 +164,11 @@ It:
 - installs IcePlayer for all users (one admin prompt);
 - adds **IcePlayer** to the Start menu and the desktop;
 - lists IcePlayer, with its icon, in **Settings → Apps**, where it can be uninstalled;
-- replaces an older installed version; refuses to install over a newer one.
+- replaces an older installed version; refuses to install over a newer one;
+- records its folder (`HKLM\Software\IcePlayer\InstallDir`, removed on uninstall) so the
+  next update offers the same folder. Versions up to 2.2.1 didn't record it: updating
+  one that was installed outside `C:\Program Files\IcePlayer` needs the folder chosen
+  once on the folder page.
 
 The version comes from `__version__` in `iceplayer/__init__.py` (now 2.2.0).
 **Raise it for every installer you hand out**, otherwise Windows can't tell the new
@@ -248,6 +256,7 @@ iceplayer/core/         business layer (no widgets; talks to the windows only th
   lyric_service.py      LyricService: local lyrics, online search, the lyric bar's text
   lrc.py                LRC parsing, reading and writing
   lrclib.py             lrclib.net search
+  update_check.py       asks GitHub for the latest release (About box update button)
   playlist.py           play-mode logic, saving IceList.json
   tags.py               title/artist/album via mutagen, repairs old GBK/Shift-JIS tags
 iceplayer/ui/           interface layer: one module per window, only display + forwarding

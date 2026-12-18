@@ -24,6 +24,7 @@ How to run
 """
 import os
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -269,6 +270,101 @@ def test_install_folder_page_edits_installdir(built):
 
 
 # =============================================================== bad input
+# =============================================================== default folder for updates
+def test_msi_records_and_searches_its_folder(built):
+    """Every install writes its folder to HKLM\\Software\\IcePlayer\\InstallDir (part of the
+    program's main component, so uninstalling removes it); the next installer reads it
+    with AppSearch and shows the folder in Settings → Apps."""
+    reg = msi.read_table(built, "Registry", "`Root`, `Key`, `Name`, `Value`, `Component_`")
+    assert (2, r"Software\IcePlayer", "InstallDir", "[INSTALLDIR]", "INSTALLDIR") in reg
+    assert msi.read_table(built, "RegLocator", "`Root`, `Key`, `Name`, `Type`") == \
+        [(2, r"Software\IcePlayer", "InstallDir", 0)]
+    assert msi.read_table(built, "AppSearch") == [("INSTALLDIR_REMEMBERED", "RememberedInstallDir")]
+    secure = props(built)["SecureCustomProperties"].split(";")
+    assert "INSTALLDIR" in secure and "INSTALLDIR_REMEMBERED" in secure
+
+
+def test_remembered_folder_only_fills_an_unset_installdir(built):
+    """The copy step runs after AppSearch (400) and before the folders are resolved
+    (1000), in the wizard and in the install step, only while INSTALLDIR is unset, so
+    the folder page's choice and INSTALLDIR=... on the command line always win."""
+    for table in ("InstallUISequence", "InstallExecuteSequence"):
+        rows = dict((a, (c, s)) for a, c, s in msi.read_table(built, table, "`Action`, `Condition`, `Sequence`"))
+        assert rows["UseRememberedFolder"] == ("INSTALLDIR_REMEMBERED AND NOT INSTALLDIR", 410)
+        assert rows["AppSearch"][1] < 410 < rows["CostFinalize"][1]
+
+
+def _target_folder(msi_path, set_installdir=None):
+    """Ask Windows Installer which folder this MSI would install to, without installing.
+
+    Opens the package (no admin rights, no changes to the computer) and runs only its
+    own start-up steps: AppSearch, the copy step (if its condition from the package is
+    true), and the folder costing. ``set_installdir`` stands for INSTALLDIR=... on the
+    command line.
+    """
+    import ctypes
+    dll = ctypes.windll.msi
+    dll.MsiSetInternalUI(2, None)                              # no UI
+    handle = ctypes.c_ulong()
+    assert dll.MsiOpenPackageExW(str(msi_path), 1, ctypes.byref(handle)) == 0
+    try:
+        if set_installdir:
+            dll.MsiSetPropertyW(handle, "INSTALLDIR", str(set_installdir))
+        assert dll.MsiDoActionW(handle, "AppSearch") == 0
+        condition = dict((a, c) for a, c in msi.read_table(
+            msi_path, "InstallUISequence", "`Action`, `Condition`"))["UseRememberedFolder"]
+        if dll.MsiEvaluateConditionW(handle, condition) == 1:   # MSICONDITION_TRUE
+            assert dll.MsiDoActionW(handle, "UseRememberedFolder") == 0
+        for action in ("CostInitialize", "FileCost", "CostFinalize"):
+            assert dll.MsiDoActionW(handle, action) == 0, action
+        size = ctypes.c_ulong(1024)
+        buffer = ctypes.create_unicode_buffer(1024)
+        assert dll.MsiGetTargetPathW(handle, "INSTALLDIR", buffer, ctypes.byref(size)) == 0
+        return Path(buffer.value)
+    finally:
+        dll.MsiCloseHandle(handle)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="runs Windows Installer")
+def test_update_defaults_to_the_installed_folder(fake_dist, tmp_path, monkeypatch):
+    """Real Windows Installer behaviour (nothing is installed): the MSI is pointed at a
+    throw-away HKEY_CURRENT_USER key standing in for the folder an earlier install
+    recorded.
+
+    * nothing recorded (not installed)      -> C:\\Program Files\\IcePlayer
+    * recorded folder exists (installed)    -> that folder
+    * recorded folder was deleted since     -> C:\\Program Files\\IcePlayer
+    * INSTALLDIR given on the command line  -> that folder, even with a recorded one
+    """
+    import uuid
+    import winreg
+    key = rf"Software\IcePlayerTest-{uuid.uuid4().hex}"
+    monkeypatch.setattr(msi, "REMEMBER_ROOT", 1)                # HKEY_CURRENT_USER
+    monkeypatch.setattr(msi, "REMEMBER_KEY", key)
+    package = msi.build_msi(fake_dist, tmp_path / "remember.msi", "3.4.5")
+    default = Path(os.environ.get("ProgramW6432", r"C:\Program Files")) / "IcePlayer"
+    installed = tmp_path / "D-drive" / "Apps" / "IcePlayer"
+    installed.mkdir(parents=True)
+    try:
+        assert _target_folder(package) == default
+
+        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, key) as handle:
+            winreg.SetValueEx(handle, "InstallDir", 0, winreg.REG_SZ, str(installed) + "\\")
+        assert _target_folder(package) == installed
+
+        chosen = tmp_path / "chosen"
+        assert _target_folder(package, set_installdir=str(chosen) + "\\") == chosen
+
+        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, key) as handle:
+            winreg.SetValueEx(handle, "InstallDir", 0, winreg.REG_SZ, str(tmp_path / "gone") + "\\")
+        assert _target_folder(package) == default
+    finally:
+        try:
+            winreg.DeleteKey(winreg.HKEY_CURRENT_USER, key)
+        except OSError:
+            pass
+
+
 def test_msi_requires_the_exe(tmp_path):
     """A folder without IcePlayer.exe (exe not built yet) is refused."""
     (tmp_path / "empty").mkdir()

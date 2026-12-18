@@ -49,6 +49,8 @@ os.environ.setdefault("QT_LOGGING_RULES", "*.debug=false;qt.multimedia.*=false")
 # Never search lyrics on the real lrclib.net from tests (also inherited by the
 # run.py / exe processes some tests start). Port 9 is closed: a search fails at once.
 os.environ["ICEPLAYER_LRCLIB_URL"] = "http://127.0.0.1:9/api/search"
+# Same for the update check in the About box (GitHub releases): never the real site.
+os.environ["ICEPLAYER_UPDATE_URL"] = "http://127.0.0.1:9/releases/latest"
 
 # Make "import iceplayer" work no matter which folder pytest was started from.
 ROOT = Path(__file__).resolve().parent.parent
@@ -338,6 +340,50 @@ def lrclib(monkeypatch):
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     monkeypatch.setenv("ICEPLAYER_LRCLIB_URL", f"http://127.0.0.1:{server.server_port}/api/search")
+    yield state
+    server.shutdown()
+    server.server_close()
+
+
+@pytest.fixture
+def github_release(monkeypatch):
+    """A fake GitHub "latest release" API on 127.0.0.1, used instead of the real one.
+
+    Yields an object with:
+        release   dict sent back as JSON (default: tag v99.0.0 with a release page URL).
+        status    HTTP status to answer with (default 200; 404 = no release, 500 = error).
+        delay     seconds to wait before answering (default 0).
+        requests  number of requests received.
+
+    ``ICEPLAYER_UPDATE_URL`` points at it during the test; it is stopped afterwards.
+    """
+    import json
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    state = SimpleNamespace(
+        release={"tag_name": "v99.0.0",
+                 "html_url": "https://github.com/linghuix/iceplayer_python/releases/tag/v99.0.0"},
+        status=200, delay=0.0, requests=0)
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            state.requests += 1
+            time.sleep(state.delay)
+            body = json.dumps(state.release).encode("utf-8")
+            self.send_response(state.status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):
+            pass                       # keep pytest output clean
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    monkeypatch.setenv("ICEPLAYER_UPDATE_URL", f"http://127.0.0.1:{server.server_port}/releases/latest")
     yield state
     server.shutdown()
     server.server_close()
