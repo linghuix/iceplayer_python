@@ -17,6 +17,7 @@ iceplayer/
 │   ├── lyric_service.py LyricService：本地歌词、在线搜索调度、歌词栏显示文字
 │   ├── lrc.py           LRC 解码/解析/读写、Lyrics 时间轴（纯 Python）
 │   ├── lrclib.py        lrclib.net 搜索（纯 Python；多源歌词库在此扩展）
+│   ├── update_check.py  检查 GitHub 最新发布版本（UpdateCheck 后台线程 + 信号）
 │   ├── playlist.py      播放模式、下一首算法、IceList.json 存档（纯 Python）
 │   └── tags.py          mutagen 读标签、旧 GBK/Shift-JIS 修复（纯 Python）
 └── ui/                  界面层 —— 只做显示和事件转发
@@ -174,7 +175,7 @@ controller 的当前状态画出歌单、音量、播放模式。关闭：Player
 | `main_window.py` `IcePlayer(controller)` | 主窗口布局；把按钮、菜单、拖放、快捷键转给 controller；按信号刷新 | `add_files`、`remove_row`、`clear_list`、`open_files`、`open_dir`、`open_and_play`、`play_index`、`next_clicked`、`previous_clicked`、`play_clicked`、`pause_clicked`、`toggle_play`、`set_play_mode`、`set_volume`、`toggle_lyrics`、`enter_mini_mode`、`bring_to_front`、`set_playlist_alpha`；只读属性 `files`、`current_index`、`play_mode`、`lyrics`、`media`、`audio`、`state_file` |
 | `mini_window.py` `MiniWindow(controller)` | 迷你窗口 | `show_mini()`、`set_playing()`；信号 `back_requested`、`lyrics_requested`、`quit_requested` |
 | `lyric_window.py` `LyricWindow()` | 桌面歌词栏 | `set_text()`、`text()`；信号 `visibility_changed(bool)` |
-| `about_dialog.py` `AboutDialog(parent)` | 关于 | — |
+| `about_dialog.py` `AboutDialog(parent)` | 关于：版本号、检查更新按钮（调用 `core/update_check.UpdateCheck`，每次打开重置） | `version_label`、`update_button`、`update_status` |
 | `widgets.py` | 通用控件与皮肤资源 | `IceButton`、`ScrollingLabel`、`SeekSlider`、`VolumeButton`、`PlaylistTable`、`pixmap()` |
 
 ## 5. 扩展指南

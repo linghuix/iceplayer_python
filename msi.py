@@ -8,7 +8,9 @@ What the installer does
 * Shows a setup wizard: Welcome → Install folder (changeable) → progress bar →
   Finished (with a "Launch IcePlayer" checkbox). Opening the MSI again while
   IcePlayer is installed offers Repair or Remove. See ``_add_ui``.
-* Installs every file of ``dist/IcePlayer`` to ``C:\\Program Files\\IcePlayer``
+* Installs every file of ``dist/IcePlayer`` to ``C:\\Program Files\\IcePlayer`` or, when
+  IcePlayer is already installed (an update), to the folder it is in (changeable on the
+  folder page; see ``_add_remembered_folder``)
   (64-bit, for all users; Windows asks for admin rights once).
 * Adds "IcePlayer" shortcuts to the Start menu and the desktop.
 * Shows IcePlayer with its icon in Settings → Apps, where it can be uninstalled.
@@ -31,6 +33,14 @@ with warnings.catch_warnings():               # msilib is deprecated (removed in
 UPGRADE_CODE = "{9CAFC1C8-8C88-49AE-BF49-4BAA22446111}"
 
 _MSI_NULL_INTEGER = -0x80000000   # what an empty integer field reads as
+
+# Where each install records its folder, so the next installer (an update) offers the
+# same folder by default. Root 2 = HKEY_LOCAL_MACHINE. The value belongs to the
+# installed program: uninstalling removes it. (Module constants so tests can point
+# them at a throw-away HKEY_CURRENT_USER key.)
+REMEMBER_ROOT = 2
+REMEMBER_KEY = r"Software\IcePlayer"
+REMEMBER_NAME = "InstallDir"
 
 
 def _execute(db, sql: str):
@@ -280,6 +290,39 @@ def _add_folder(db, cab, directory, folder: Path, feature, counter: list) -> dic
     return keys
 
 
+def _add_remembered_folder(db):
+    """Default to the folder IcePlayer is already installed in (for updates).
+
+    * Every install writes its folder to ``HKLM\\Software\\IcePlayer\\InstallDir``
+      (Registry table, part of the program's main component, so uninstalling removes it;
+      see ``build_msi``) and shows it in Settings → Apps (``ARPINSTALLLOCATION``).
+    * At start-up, ``AppSearch`` reads that value into ``INSTALLDIR_REMEMBERED`` (only if
+      the folder still exists).
+    * ``UseRememberedFolder`` copies it into ``INSTALLDIR`` before the folders are
+      resolved, but only while ``INSTALLDIR`` is still unset: the folder page's choice
+      (passed from the wizard to the install step) and ``INSTALLDIR=...`` on the command
+      line always win. Without a remembered folder the default stays
+      ``C:\\Program Files\\IcePlayer``. The folder page still lets the user change it.
+
+    Versions up to 2.2.1 didn't record their folder, so they can't be found this way.
+
+    Args:
+        db: Open msilib database.
+    """
+    msilib.add_data(db, "RegLocator", [
+        # Type 0 = a folder: found only if it exists.
+        ("RememberedInstallDir", REMEMBER_ROOT, REMEMBER_KEY, REMEMBER_NAME, 0)])
+    msilib.add_data(db, "AppSearch", [("INSTALLDIR_REMEMBERED", "RememberedInstallDir")])
+    msilib.add_data(db, "CustomAction", [
+        # 51 = set a property from a formatted value
+        ("UseRememberedFolder", 51, "INSTALLDIR", "[INSTALLDIR_REMEMBERED]"),
+        ("SetArpInstallLocation", 51, "ARPINSTALLLOCATION", "[INSTALLDIR]")])
+    condition = "INSTALLDIR_REMEMBERED AND NOT INSTALLDIR"
+    for table in ("InstallUISequence", "InstallExecuteSequence"):
+        msilib.add_data(db, table, [("UseRememberedFolder", condition, 410)])  # after AppSearch (400)
+    msilib.add_data(db, "InstallExecuteSequence", [("SetArpInstallLocation", None, 1010)])  # after CostFinalize
+
+
 def build_msi(dist_dir: Path, output: Path, version: str, *, name: str = "IcePlayer",
               manufacturer: str = "IcePlayer", exe_name: str = "IcePlayer.exe",
               icon: Path | None = None) -> Path:
@@ -323,7 +366,10 @@ def build_msi(dist_dir: Path, output: Path, version: str, *, name: str = "IcePla
         ("UpgradeCode", UPGRADE_CODE),
         ("ALLUSERS", "1"),                   # per-machine install into Program Files
         ("ARPNOMODIFY", "1"),                # Settings → Apps: no "Modify" button
-        ("SecureCustomProperties", "OLDPRODUCTFOUND;NEWERPRODUCTFOUND"),
+        # Secure = passed from the wizard to the (elevated) install step, so the folder
+        # chosen on the folder page is the one used.
+        ("SecureCustomProperties",
+         "OLDPRODUCTFOUND;NEWERPRODUCTFOUND;INSTALLDIR;INSTALLDIR_REMEMBERED"),
     ]
     if icon is not None:
         msilib.add_data(db, "Icon", [("icon.ico", msilib.Binary(str(icon)))])
@@ -344,6 +390,7 @@ def build_msi(dist_dir: Path, output: Path, version: str, *, name: str = "IcePla
     # be lost when component ids change between builds.
     _execute(db, "UPDATE `InstallExecuteSequence` SET `Sequence` = 1450 "
                  "WHERE `Action` = 'RemoveExistingProducts'")
+    _add_remembered_folder(db)
 
     # Folders: TARGETDIR\ProgramFiles64Folder\IcePlayer = INSTALLDIR, plus shortcut folders.
     cab = msilib.CAB("distfiles")
@@ -357,6 +404,11 @@ def build_msi(dist_dir: Path, output: Path, version: str, *, name: str = "IcePla
     feature = msilib.Feature(db, "DefaultFeature", name, f"{name} program files", 1,
                              directory="INSTALLDIR")
     keys = _add_folder(db, cab, install_dir, dist_dir, feature, [0])
+    # Record the install folder for the next update (see _add_remembered_folder). It
+    # belongs to the INSTALLDIR component, so uninstalling removes it.
+    msilib.add_data(db, "Registry", [
+        ("RememberInstallDir", REMEMBER_ROOT, REMEMBER_KEY, REMEMBER_NAME, "[INSTALLDIR]",
+         "INSTALLDIR")])
 
     # Shortcuts belong to the INSTALLDIR component, which holds the exe.
     short_name = f"{install_dir.make_short(name + '.lnk').split('.')[0]}|{name}"

@@ -29,7 +29,7 @@ from unittest.mock import patch
 from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
 from PySide6.QtGui import QContextMenuEvent, QMouseEvent
 
-from conftest import wait_until
+from conftest import process, wait_until
 from iceplayer.core.playlist import PlayMode
 from iceplayer.ui.about_dialog import AboutDialog
 from iceplayer.ui.widgets import IceButton
@@ -57,6 +57,117 @@ def test_about_shows_version(qapp):
     assert label.alignment() & Qt.AlignHCenter
     assert label.x() == 0 and label.width() == d.width()          # centred on the box
     assert 266 < label.y() and label.y() + label.height() < 340
+    d.close()
+
+
+def test_about_has_no_credits_text(qapp):
+    """The old web address, 冰点播放器项目组 and "© 2015 copyright" lines were removed
+    from about.png: the picture is plain background there (y 335-381)."""
+    from PySide6.QtGui import QColor
+    from iceplayer.ui.widgets import pixmap
+    image = pixmap("about.png").toImage()
+    background = QColor(image.pixel(150, 300)).getRgb()
+    assert all(QColor(image.pixel(x, y)).getRgb() == background
+               for y in range(335, 382) for x in range(30, 270))
+
+
+def test_about_update_button_up_to_date(qapp, github_release):
+    """检查更新 → 正在检查… (disabled) → 已是最新版本 when GitHub has the running version."""
+    from iceplayer import __version__
+    from iceplayer.ui import about_dialog
+    github_release.release = {"tag_name": f"v{__version__}", "html_url": "x"}
+    github_release.delay = 0.3
+    d = AboutDialog()
+    d.show()
+    assert d.update_button.text() == about_dialog.CHECK_TEXT and d.update_status.text() == ""
+    d.update_button.click()
+    assert d.update_button.text() == about_dialog.CHECKING_TEXT and not d.update_button.isEnabled()
+    assert wait_until(lambda: d.update_status.text() == about_dialog.UP_TO_DATE_TEXT, 5000)
+    assert d.update_button.isEnabled() and d.update_button.text() == about_dialog.CHECK_TEXT
+    d.close()
+
+
+def test_about_update_button_newer_opens_release(qapp, github_release, monkeypatch):
+    """A newer release: 发现新版本 99.0.0, the button becomes 下载新版本, and clicking it
+    opens the release page in the browser (no second check)."""
+    from iceplayer.ui import about_dialog
+    opened = []
+    monkeypatch.setattr(about_dialog.QDesktopServices, "openUrl", lambda url: opened.append(url.toString()))
+    d = AboutDialog()
+    d.show()
+    d.update_button.click()
+    assert wait_until(lambda: d.update_status.text() == "发现新版本 99.0.0", 5000)
+    assert d.update_button.text() == about_dialog.DOWNLOAD_TEXT
+    d.update_button.click()
+    assert opened == ["https://github.com/linghuix/iceplayer_python/releases/tag/v99.0.0"]
+    assert github_release.requests == 1
+    d.close()
+
+
+def test_about_update_button_failure_can_retry(qapp, github_release):
+    """GitHub unreachable or erroring: 检查失败，请检查网络, and the button checks again."""
+    from iceplayer.ui import about_dialog
+    github_release.status = 500
+    d = AboutDialog()
+    d.show()
+    d.update_button.click()
+    assert wait_until(lambda: d.update_status.text() == about_dialog.FAILED_TEXT, 5000)
+    assert d.update_button.isEnabled() and d.update_button.text() == about_dialog.CHECK_TEXT
+    github_release.status = 200
+    d.update_button.click()
+    assert wait_until(lambda: d.update_status.text() == "发现新版本 99.0.0", 5000)
+    d.close()
+
+
+def test_about_reopen_clears_update_result(qapp, github_release):
+    """Reported: after 已是最新版本, closing and reopening the About box still showed it.
+    Each opening must start fresh: no result line, button 检查更新."""
+    from iceplayer import __version__
+    from iceplayer.ui import about_dialog
+    github_release.release = {"tag_name": f"v{__version__}", "html_url": "x"}
+    d = AboutDialog()
+    d.show()
+    d.update_button.click()
+    assert wait_until(lambda: d.update_status.text() == about_dialog.UP_TO_DATE_TEXT, 5000)
+    d.close()
+    d.show()
+    assert d.update_status.text() == "" and d.update_button.text() == about_dialog.CHECK_TEXT
+    assert d.update_button.isEnabled()
+    d.close()
+
+
+def test_about_reopen_after_newer_found_checks_again(qapp, github_release, monkeypatch):
+    """After 发现新版本 → close → reopen, the button is 检查更新 again and clicking it
+    checks GitHub again instead of opening the old release page."""
+    from iceplayer.ui import about_dialog
+    opened = []
+    monkeypatch.setattr(about_dialog.QDesktopServices, "openUrl", lambda url: opened.append(url))
+    d = AboutDialog()
+    d.show()
+    d.update_button.click()
+    assert wait_until(lambda: d.update_button.text() == about_dialog.DOWNLOAD_TEXT, 5000)
+    d.close()
+    d.show()
+    assert d.update_button.text() == about_dialog.CHECK_TEXT and d.update_status.text() == ""
+    d.update_button.click()
+    assert wait_until(lambda: github_release.requests == 2, 5000)
+    assert opened == []
+    d.close()
+
+
+def test_about_result_of_check_from_earlier_opening_is_ignored(qapp, github_release):
+    """Closing the box while a check runs, then reopening it: the late answer doesn't
+    appear in the new opening."""
+    from iceplayer.ui import about_dialog
+    github_release.delay = 0.5
+    d = AboutDialog()
+    d.show()
+    d.update_button.click()
+    d.close()
+    d.show()
+    process(1500)                         # the old check has finished by now
+    assert github_release.requests == 1
+    assert d.update_status.text() == "" and d.update_button.text() == about_dialog.CHECK_TEXT
     d.close()
 
 

@@ -408,3 +408,74 @@ def test_controller_open_and_play_ignores_bad_paths(qapp, tmp_path):
     c.open_and_play(str(song))
     assert c.library.files == [str(song)] and c.library.current_index == 0
     c.unload()
+
+
+# =============================================================== 6. update check
+from iceplayer.core import update_check  # noqa: E402
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("2.2.1", (2, 2, 1)), ("v2.2.1", (2, 2, 1)), ("V2.10", (2, 10)), (" v3 ", (3,)),
+    ("v2.3-beta", None), ("", None), ("latest", None), ("2..1", None)])
+def test_parse_version(text, expected):
+    """Versions and tags become comparable numbers; anything else is None."""
+    assert update_check.parse_version(text) == expected
+
+
+@pytest.mark.parametrize("latest, current, newer", [
+    ("v2.3.0", "2.2.1", True), ("v2.2.1", "2.2.1", False), ("v2.2.0", "2.2.1", False),
+    ("2.10.0", "2.9.9", True),          # numbers, not text: 10 > 9
+    ("2.2", "2.2.0", False), ("2.2.0.1", "2.2", True),
+    ("v3-beta", "2.2.1", False), ("2.3.0", "dev", False)])
+def test_is_newer(latest, current, newer):
+    """Only a release with a greater version number counts as newer."""
+    assert update_check.is_newer(latest, current) is newer
+
+
+def test_check_for_update_newer(github_release):
+    """GitHub's latest release v99.0.0 is newer than 2.2.1: version without the "v",
+    and the release page to download from."""
+    info = update_check.check_for_update("2.2.1")
+    assert info == update_check.UpdateInfo(
+        "99.0.0", True, "https://github.com/linghuix/iceplayer_python/releases/tag/v99.0.0")
+    assert github_release.requests == 1
+
+
+def test_check_for_update_same_version(github_release):
+    """The latest release is the running version: not newer."""
+    github_release.release = {"tag_name": "v2.2.1", "html_url": "x"}
+    assert update_check.check_for_update("2.2.1").newer is False
+
+
+@pytest.mark.parametrize("status, release", [
+    (404, {"message": "Not Found"}),          # no release published yet
+    (500, {}),                                # GitHub error
+    (200, {"tag_name": "nightly"}),           # not a version tag
+    (200, ["not", "a", "release"])])
+def test_check_for_update_errors(github_release, status, release):
+    """HTTP errors raise OSError; an answer without a version tag raises ValueError."""
+    github_release.status, github_release.release = status, release
+    with pytest.raises((OSError, ValueError)):
+        update_check.check_for_update("2.2.1")
+
+
+def test_update_check_runs_in_background(qapp, github_release):
+    """UpdateCheck returns at once and reports the result in the GUI thread."""
+    github_release.delay = 0.3
+    checker = update_check.UpdateCheck()
+    results = record(checker.finished)
+    checker.start("2.2.1")
+    assert results == []                      # start() didn't wait for GitHub
+    assert wait_until(lambda: results, 5000)
+    info, error = results[0]
+    assert error == "" and info.newer and info.latest_version == "99.0.0"
+
+
+def test_update_check_reports_failure(qapp):
+    """No server (the tests' default address is a closed port): the error is reported."""
+    checker = update_check.UpdateCheck()
+    results = record(checker.finished)
+    checker.start("2.2.1")
+    assert wait_until(lambda: results, 15000)
+    info, error = results[0]
+    assert info is None and error
