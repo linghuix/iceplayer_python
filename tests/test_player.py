@@ -51,7 +51,7 @@ from PySide6.QtGui import QColor, QDragEnterEvent, QDropEvent, QMouseEvent, QPix
 from PySide6.QtMultimedia import QMediaPlayer
 from PySide6.QtWidgets import QApplication, QSlider, QStyle, QStyleOptionSlider
 
-from conftest import make_jpeg, make_mp3, make_wav, process, wait_until
+from conftest import make_jpeg, make_mp3, make_wav, process, saved_state, wait_until
 from iceplayer.core import lyric_service
 from iceplayer.core.controller import PlayerController
 from iceplayer.core.playlist import PlayMode
@@ -107,7 +107,8 @@ def test_init_does_not_wipe_saved_state(qapp, tmp_path, songs):
     state = tmp_path / "s.json"
     state.write_text(json.dumps({"files": songs, "volume": 30, "mode": 1}), encoding="utf-8")
     p = IcePlayer(PlayerController(state))
-    assert json.loads(state.read_text(encoding="utf-8"))["files"] == songs
+    assert json.loads(state.read_text(encoding="utf-8"))["files"] == songs   # kept as it is
+    assert saved_state(state)["files"] == songs                             # and imported
     p.deleteLater()
 
 
@@ -140,21 +141,22 @@ def test_add_files_skips_duplicates(player, songs):
 
 
 def test_add_missing_file_marked_invalid(player, tmp_path):
-    """A path that doesn't exist is still listed, but shows 失效."""
+    """A path that doesn't exist is still listed, and shows 失效 once the background
+    check has looked at its folder."""
     player.add_files([str(tmp_path / "gone.mp3")])
-    assert status(player, 0) == INVALID
+    assert wait_until(lambda: status(player, 0) == INVALID)
 
 
 def test_add_files_saves_state(player, songs):
-    """Adding songs immediately writes them to the playlist file."""
+    """Adding songs immediately saves them in the database."""
     player.add_files(songs)
-    saved = json.loads(player.state_file.read_text(encoding="utf-8"))
-    assert saved["files"] == player.files
+    assert saved_state(player.state_file)["files"] == player.files
 
 
 def test_add_files_no_save(player, songs):
-    """``save=False`` (used while loading at start-up) doesn't write the file."""
+    """``save=False`` (used while loading at start-up) doesn't save anything."""
     player.add_files(songs, save=False)
+    assert saved_state(player.state_file) is None
     assert not player.state_file.exists()
 
 
@@ -226,7 +228,7 @@ def test_remove_row_updates_colours_and_state(player, songs):
     player.remove_row(0)
     assert row_pixel(player, 0) == rgba(ROW_EVEN)     # the new first row is blue again
     assert row_pixel(player, 1) == rgba(ROW_ODD)
-    assert len(json.loads(player.state_file.read_text(encoding="utf-8"))["files"]) == 2
+    assert len(saved_state(player.state_file)["files"]) == 2
 
 
 # --- Explicit playlist colours / opacity ---------------------------------------
@@ -323,7 +325,7 @@ def test_clear_list(player, songs):
     player.clear_list()
     assert player.files == [] and player.table.rowCount() == 0 and player.current_index == -1
     assert wait_until(lambda: not player.is_playing())
-    assert json.loads(player.state_file.read_text(encoding="utf-8"))["files"] == []
+    assert saved_state(player.state_file)["files"] == []
 
 
 # =============================================================== 4. dialogs
@@ -426,7 +428,7 @@ def test_invalid_mark_cleared_when_file_returns(player, music_dir):
     """A 失效 song that reappears on disk (e.g. USB drive plugged back in) plays and loses the mark."""
     path = music_dir / "later.wav"
     player.add_files([str(path)])
-    assert status(player, 0) == INVALID
+    assert wait_until(lambda: status(player, 0) == INVALID)
     make_wav(path)
     assert player.play_index(0)
     assert status(player, 0) == ""
@@ -548,7 +550,7 @@ def test_set_play_mode(player):
     player.set_play_mode(PlayMode.SINGLE_LOOP)
     assert player.play_mode == PlayMode.SINGLE_LOOP and got == [2]
     assert player.mode_group.checkedAction().text() == "单曲循环"
-    assert json.loads(player.state_file.read_text(encoding="utf-8"))["mode"] == 2
+    assert saved_state(player.state_file)["mode"] == 2
 
 
 def test_mode_menu_action_sets_mode(player):
@@ -722,7 +724,7 @@ def test_close_after_paused_seek_does_not_freeze(player, songs):
     _pause_and_seek(player, songs)
     player.show()
     player.close()
-    assert player.state_file.exists()
+    assert saved_state(player.state_file)["files"] == player.files
 
 
 def test_switch_song_after_paused_seek(player, songs):
@@ -1534,8 +1536,7 @@ def test_close_saves_state_and_closes_windows(player, songs):
     player.toggle_lyrics()
     player.show()
     player.close()
-    saved = json.loads(player.state_file.read_text(encoding="utf-8"))
-    assert saved == {"files": player.files, "volume": 55, "mode": 3}
+    assert saved_state(player.state_file) == {"files": player.files, "volume": 55, "mode": 3}
     assert player.lyric_window.isHidden() and player.mini_window.isHidden()
 
 

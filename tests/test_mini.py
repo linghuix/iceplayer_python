@@ -29,7 +29,7 @@ from unittest.mock import patch
 from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
 from PySide6.QtGui import QContextMenuEvent, QMouseEvent
 
-from conftest import process, wait_until
+from conftest import process, saved_state, wait_until
 from iceplayer.core.playlist import PlayMode
 from iceplayer.ui.about_dialog import AboutDialog
 from iceplayer.ui.widgets import IceButton
@@ -295,7 +295,7 @@ def test_mini_exit_closes_player(player, songs):
     player.enter_mini_mode()
     menu_action(player.mini_window, "退出").trigger()
     assert player.mini_window.isHidden()
-    assert player.state_file.exists()
+    assert saved_state(player.state_file)["files"] == player.files
 
 
 def test_mini_context_menu_opens(player):

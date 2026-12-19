@@ -7,6 +7,7 @@ controller's signals. It keeps no playback, playlist or lyric state of its own.
 Sections:
 
 * setup               build widgets and menus, connect them to the controller
+                      (the search box and results page: ``search_page.SearchPanel``)
 * operation interface methods other code (and the tests) call: add_files, play_index...
 * controller events   redraw on playlist / song / playback changes
 * windows etc.        lyric bar, mini mode, painting, drag & drop, closing
@@ -26,6 +27,7 @@ from ..core.playlist import AUDIO_EXTENSIONS, MODE_NAMES, PlayMode, is_audio
 from .about_dialog import AboutDialog
 from .lyric_window import LyricWindow
 from .mini_window import MiniWindow
+from .search_page import SearchPanel
 from .widgets import (FONT_FAMILY, MENU_STYLE, SLIDER_STYLE, DraggableMixin, IceButton,
                       NoFocusDelegate, PlaylistTable, ScrollingLabel, SeekSlider, VolumeButton,
                       pixmap)
@@ -102,6 +104,7 @@ class IcePlayer(DraggableMixin, QWidget):
 
         self._init_ui()
         self._init_menus()
+        self.search_panel = SearchPanel(self)    # search box next to the logo + results page
         self.lyric_window = LyricWindow()
         self.mini_window = MiniWindow(controller)
         self.about_dialog = AboutDialog(self)
@@ -646,6 +649,7 @@ class IcePlayer(DraggableMixin, QWidget):
             screen = self.screen().availableGeometry()
             self.mini_window.move(screen.right() - 160, screen.top() + 60)
             self._mini_placed = True
+        self.search_panel.close()
         self.mini_window.show_mini()
         self.hide()
 

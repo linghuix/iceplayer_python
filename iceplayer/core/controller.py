@@ -5,9 +5,12 @@ It owns and coordinates the business services:
 * ``library``  (``SongLibrary``)        the playlist and the current song;
 * ``playback`` (``PlaybackController``) audio;
 * ``lyrics``   (``LyricService``)       lyrics and the online search;
+* ``search_index`` (``SearchIndex``)  what is known about each song (tags, lyrics,
+  missing files), checked in the background, and searching it;
+* ``database`` (``SongDatabase``)       the local file all of this is saved in;
 
-plus the play mode and saving the state file. Windows call its methods (``play_index``,
-``next``, ``toggle`` ...) and redraw themselves from its signals and those of
+plus the play mode. Windows call its methods Windows call its methods (``play_index``,
+``play_path``, ``next``, ``toggle`` ...) and redraw themselves from its signals and those of
 ``library`` / ``lyrics``. Nothing here knows about windows or widgets.
 """
 from dataclasses import dataclass
@@ -17,10 +20,12 @@ from PySide6.QtCore import QObject, Signal
 from PySide6.QtGui import QImage
 from PySide6.QtMultimedia import QMediaMetaData
 
+from .database import SongDatabase, database_path_for
 from .library import SongLibrary, audio_files_in
 from .lyric_service import LyricService
 from .playback import PlaybackController
-from .playlist import PlayMode, load_state, next_index, previous_index, save_state
+from .playlist import PlayMode, load_state, next_index, previous_index
+from .search import SearchIndex, SearchResults
 from .tags import Tags, read_tags
 
 UNKNOWN_ARTIST = "未知音乐家"
@@ -74,11 +79,14 @@ class PlayerController(QObject):
         volume_changed(int):    new volume 0-100.
 
     Attributes:
-        library / playback / lyrics: the services (windows may read them and connect
+        library / playback / lyrics / search_index: the services (windows may read them and connect
                                      to their signals, but change them only through
                                      this controller's methods).
         play_mode (PlayMode):   active play mode.
-        state_file (Path):      where playlist, volume and mode are saved.
+        state_file (Path):      the old ``IceList.json``: read once, the first time,
+                                to fill the database; never written.
+        database (SongDatabase): where playlist, volume, mode and song information
+                                are saved (``IceList.db`` next to ``state_file``).
     """
 
     song_started = Signal(int, str)
@@ -94,8 +102,11 @@ class PlayerController(QObject):
         """Create the services and restore the saved playlist, volume and mode.
 
         Args:
-            state_file: JSON file the playlist/volume/mode are loaded from and saved to
-                        (normally IceList.json). Nothing is written while starting up.
+            state_file: The old playlist file (normally IceList.json). The database is
+                        the same path with ``.db``; if it has no playlist yet, the one in
+                        ``state_file`` is imported (``state_file`` stays as it is).
+                        Starting up never checks the music files: the songs are checked
+                        in the background (missing ones are then marked 失效).
             parent:     Owning QObject (optional).
         """
         super().__init__(parent)
@@ -103,27 +114,36 @@ class PlayerController(QObject):
         self.play_mode = PlayMode.SINGLE
         self._ready = False
         self._file_tags = Tags()     # current song's tags read by mutagen
+        self._pending_seek = None    # play_path's start position, until the song is loaded
 
+        self.database = SongDatabase(database_path_for(self.state_file))
         self.library = SongLibrary(self)
         self.playback = PlaybackController(self)
         self.lyrics = LyricService(self.playback.position, self.playback.duration, self)
+        self.search_index = SearchIndex(self.library, self.database, self)
+        self.search_index.missing_found.connect(self._on_missing)
+        self.library.songs_added.connect(lambda _row, _paths: self.search_index.refresh())
 
         playback = self.playback
         playback.playing_changed.connect(self.playing_changed)
         playback.position_changed.connect(self.position_changed)
         playback.position_changed.connect(self.lyrics.update_position)
         playback.duration_changed.connect(self.duration_changed)
+        playback.loaded.connect(self._apply_pending_seek)
         playback.volume_changed.connect(self.volume_changed)
         playback.ended.connect(self._on_ended)
         playback.invalid.connect(lambda: self.library.mark_invalid(self.library.current_index))
         playback.error.connect(lambda: self.library.mark_invalid(self.library.current_index))
         playback.metadata_changed.connect(self._on_metadata)
 
-        state = load_state(self.state_file)
+        imported = not self.database.has_state()
+        state = load_state(self.state_file) if imported else self.database.load_state()
         self.set_volume(state["volume"])
         self.set_mode(PlayMode(state["mode"]))
         self.add_files(state["files"], save=False)
         self._ready = True   # from now on, changes are saved (see save_state)
+        if imported and self.state_file.exists():
+            self.save_state()   # first start with the database: keep the old playlist
 
     # ------------------------------------------------------------ playlist
     def add_files(self, paths, save: bool = True):
@@ -131,7 +151,7 @@ class PlayerController(QObject):
 
         Args:
             paths: Iterable of file paths.
-            save:  Write the state file afterwards (False while loading at start-up).
+            save:  Save the playlist afterwards (False while loading at start-up).
         """
         self.library.add(paths)
         if save:
@@ -198,13 +218,62 @@ class PlayerController(QObject):
         if not Path(path).is_file():
             self.library.mark_invalid(row)
             return False
+        self._pending_seek = None
         self.library.mark_invalid(row, False)
         self.library.set_current(row)
         self.playback.load(path)
-        self._file_tags = read_tags(path)     # title/artist/album via mutagen (fast)
+        # title/artist/album: stored ones (no file access), else via mutagen
+        self._file_tags = self.search_index.tags_for(path) or read_tags(path)
         self.lyrics.load_song(path)
         self.song_started.emit(row, path)
         return True
+
+    def play_path(self, path: str, position_ms: int | None = None) -> bool:
+        """Play a song of the playlist chosen by path (a search result).
+
+        The song becomes the current playlist row, exactly as if its row had been
+        double-clicked, so previous / next / the automatic next song continue through
+        the whole playlist from there.
+
+        Args:
+            path:        Song path; it must be in the playlist.
+            position_ms: Start here instead of at the beginning (a lyric line). If the
+                         song is already loaded it just jumps there (and plays).
+
+        Returns:
+            True if the song is playing. False if the path isn't in the playlist or the
+            file is missing (then the row is marked 失效 and nothing changes).
+        """
+        row = self.library.index_of(path)
+        if row < 0:
+            return False
+        if (position_ms is not None and row == self.library.current_index
+                and self.playback.has_source() and Path(path).is_file()):
+            self.seek(position_ms, resume=True)
+            return True
+        if not self.play_index(row):
+            return False
+        if position_ms is not None:
+            self._pending_seek = position_ms     # applied once the song has loaded
+        return True
+
+    def _apply_pending_seek(self):
+        """The new song has loaded: jump to the position ``play_path`` asked for (a seek
+        before this point is lost when loading completes)."""
+        if self._pending_seek is not None:
+            position, self._pending_seek = self._pending_seek, None
+            self.playback.seek(position)
+
+    def search(self, query: str) -> SearchResults:
+        """Search the playlist (see ``SearchIndex.search``); playback is not affected.
+
+        Args:
+            query: Text typed in the search box.
+
+        Returns:
+            ``SearchResults`` with matching songs and lyric lines, by path.
+        """
+        return self.search_index.search(query)
 
     def _play_from(self, choose_row):
         """Play the first playable song chosen by ``choose_row``, skipping missing files.
@@ -293,15 +362,28 @@ class PlayerController(QObject):
         return self.playback.volume()
 
     def save_state(self):
-        """Write playlist, volume and play mode to ``state_file``. Does nothing until
-        start-up has finished, so loading never overwrites the saved file."""
+        """Save playlist, volume and play mode in the database. Does nothing until
+        start-up has finished, so loading never overwrites what was saved; a failed
+        write is ignored (the player keeps running)."""
         if self._ready:
-            save_state(self.state_file, self.library.files, self.volume(), self.play_mode)
+            try:
+                self.database.save_state(self.library.files, self.volume(), int(self.play_mode))
+            except Exception:
+                pass
 
     def shutdown(self):
         """Save and stop (called when the main window closes)."""
         self.save_state()
+        self.search_index.stop()
         self.unload()
+
+    def _on_missing(self, paths: list):
+        """The background check didn't find these songs: mark them 失效."""
+        rows = {path: row for row, path in enumerate(self.library.files)}
+        for path in paths:
+            row = rows.get(path)
+            if row is not None and not self.library.is_invalid(row):
+                self.library.mark_invalid(row)
 
     # ------------------------------------------------------------ media events
     def _clear_song(self):

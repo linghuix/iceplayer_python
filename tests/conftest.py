@@ -20,6 +20,8 @@ What lives here
     - ``make_mp3(path, ...)``  write a silent MP3, optionally with ID3 tags, an embedded
                                cover and a LAME header (like real music-store files).
     - ``make_jpeg(w, h)``      a small JPEG image, used as an embedded cover.
+    - ``saved_state(file)``    what a player saved (playlist, volume, mode) in its
+                               database next to ``file``; None if nothing was saved.
 
 Why the helpers exist
 ---------------------
@@ -27,8 +29,8 @@ Qt does its work (signals, timers, audio playback) inside an event loop. A test 
 starts playback and immediately checks the result would see nothing yet, so tests call
 ``wait_until(...)`` to pump the event loop until the expected state appears.
 
-Nothing here touches your real playlist (IceList.json): every player gets its own
-file inside pytest's ``tmp_path`` folder, which is deleted afterwards.
+Nothing here touches your real playlist (IceList.json / IceList.db): every player gets
+its own files inside pytest's ``tmp_path`` folder, which is deleted afterwards.
 
 No test uses the internet: the online lyric search is pointed at a closed local port
 (so any accidental search fails at once), and tests that need answers use the
@@ -94,6 +96,24 @@ def process(ms: int = 0):
     while time.monotonic() < end:
         QApplication.processEvents()
         time.sleep(0.005)
+
+
+def saved_state(state_file):
+    """What a player saved in its database (``IceList.db`` next to ``state_file``).
+
+    Returns:
+        ``{"files", "volume", "mode"}``, or None if the database doesn't exist or has
+        no saved playlist yet. The file is opened only for this call.
+    """
+    from iceplayer.core.database import SongDatabase, database_path_for
+    path = database_path_for(state_file)
+    if not path.exists():
+        return None
+    database = SongDatabase(path)
+    try:
+        return database.load_state() if database.has_state() else None
+    finally:
+        database.close()
 
 
 def wait_until(predicate, timeout_ms: int = 5000) -> bool:

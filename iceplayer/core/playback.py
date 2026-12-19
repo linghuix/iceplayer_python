@@ -36,6 +36,8 @@ class PlaybackController(QObject):
         playing_changed(bool):  True when playback starts, False when it pauses/stops.
         position_changed(int):  playback position in ms (several times per second).
         duration_changed(int):  song length in ms once known (0 if unknown).
+        loaded():               a new song finished loading; from now on a seek works (one
+                                made earlier is lost when loading completes).
         ended():                the song played to its end.
         invalid():              the file couldn't be decoded (not really audio).
         error():                Qt reported a playback error.
@@ -49,6 +51,7 @@ class PlaybackController(QObject):
     playing_changed = Signal(bool)
     position_changed = Signal(int)
     duration_changed = Signal(int)
+    loaded = Signal()
     ended = Signal()
     invalid = Signal()
     error = Signal()
@@ -189,10 +192,12 @@ class PlaybackController(QObject):
         """Qt callback: loading/ending status changed.
 
         Args:
-            status: ``QMediaPlayer.MediaStatus``; emits ``ended`` at ``EndOfMedia`` and
-                    ``invalid`` at ``InvalidMedia``.
+            status: ``QMediaPlayer.MediaStatus``; emits ``loaded`` at ``LoadedMedia``,
+                    ``ended`` at ``EndOfMedia`` and ``invalid`` at ``InvalidMedia``.
         """
-        if status == QMediaPlayer.EndOfMedia:
+        if status == QMediaPlayer.LoadedMedia:
+            self.loaded.emit()
+        elif status == QMediaPlayer.EndOfMedia:
             self.ended.emit()
         elif status == QMediaPlayer.InvalidMedia:
             self.invalid.emit()
