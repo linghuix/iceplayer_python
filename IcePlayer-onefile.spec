@@ -2,7 +2,7 @@
 # Produces dist/IcePlayer-portable.exe (build.py then copies it to
 # dist/IcePlayer-<version>-portable.exe). Everything — Python, Qt, the skin images —
 # is packed inside the exe; at each start it unpacks itself to a temporary folder
-# and deletes it again when IcePlayer closes. The playlist (IceList.json) is saved
+# and deletes it again when IcePlayer closes. The playlist (IceList.db) is saved
 # next to the exe. IcePlayer.spec makes the normal folder version (used by the MSI).
 # -*- mode: python ; coding: utf-8 -*-
 

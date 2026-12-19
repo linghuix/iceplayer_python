@@ -67,11 +67,13 @@ class SongLibrary(QObject):
 
         Args:
             paths: Iterable of file paths (str or Path). Paths already in the list are
-                   skipped; files that don't exist are added and marked missing.
+                   skipped. The files are not touched (that can take seconds on a
+                   network drive): missing ones are found by the controller's background
+                   check and marked then.
 
         Returns:
             The paths actually added (normalised). ``songs_added`` is emitted once if
-            any were added, then ``invalid_changed`` for each one that doesn't exist.
+            any were added.
         """
         first = len(self.files)
         added = []
@@ -83,9 +85,6 @@ class SongLibrary(QObject):
         if added:
             self.files.extend(added)
             self.songs_added.emit(first, list(added))
-            for i, path in enumerate(added):
-                if not Path(path).exists():
-                    self.mark_invalid(first + i)
         return added
 
     def remove(self, row: int) -> bool:

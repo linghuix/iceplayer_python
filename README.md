@@ -93,9 +93,14 @@ python run.py "D:/Music/song.mp3"
   button that opens the release page (installer and portable exe). Only GitHub's public
   release information is requested; each opening of the box starts fresh.
 - Single instance: running it again with a file plays that file in the open window.
-- The playlist, volume and play mode are saved to `IceList.json`: next to `run.py`
-  or a portable `IcePlayer.exe`, or in `%LOCALAPPDATA%\IcePlayer\` when installed
-  with the MSI (Program Files isn't writable).
+- The playlist, volume, play mode and each song's tags and lyrics are kept in a
+  local database, `IceList.db` (SQLite): next to `run.py` or a portable
+  `IcePlayer.exe`, or in `%LOCALAPPDATA%\IcePlayer\` when installed with the MSI
+  (Program Files isn't writable). The window opens at once without touching the
+  music files (they can be on a slow network drive); a background check, one folder
+  listing per folder, marks missing songs 失效 and reads only new or changed songs
+  and `.lrc` files. An old `IceList.json` is imported the first time and left as it
+  is (a backup).
 
 ## Changes from the C++ version
 
@@ -103,7 +108,8 @@ python run.py "D:/Music/song.mp3"
   Music API the original used no longer exists. Local `.lrc` and `.jpg` files,
   including ones the old version downloaded, still work.
 - Qt 6 has no `QMediaPlaylist`, so play modes are handled in `playlist.py`.
-- The playlist is now JSON (`IceList.json`) instead of the binary `IceList.ilst`.
+- The playlist is now a SQLite database (`IceList.db`) instead of the binary
+  `IceList.ilst` (earlier Python versions used `IceList.json`, which is imported).
 - The app no longer registers itself as an `.mp3` handler in the registry. Use
   Windows "Open with" and point it at a launcher if you want that.
 
@@ -111,18 +117,19 @@ python run.py "D:/Music/song.mp3"
 
 ```bash
 pip install -r requirements-dev.txt
-python -m pytest            # 573 tests, about 100 s
+python -m pytest            # 599 tests, about 110 s
 python -m pytest tests/test_lyrics.py -v    # one file, verbose
 ```
 
 The tests run Qt on the `offscreen` platform, so no windows appear. They play
 short generated WAV files, so an audio output device is needed. They never touch
-your real `IceList.json` and never talk to a player you have open.
+your real playlist (`IceList.db` / `IceList.json`) and never talk to a player you have open.
 
 | File | Covers |
 |---|---|
 | `tests/test_lyrics.py` | LRC encoding detection, time-tag parsing, lyric lookup, desktop lyric window, online lyric search (title/artist guess, choosing a result, saving .lrc) |
-| `tests/test_playlist.py` | audio file types, next/previous for every play mode, saving/loading state |
+| `tests/test_playlist.py` | audio file types, next/previous for every play mode, reading the old IceList.json |
+| `tests/test_database.py` | the local database: saving/reading the playlist and settings, song tags and lyrics, a damaged file put aside, an unwritable folder, two threads |
 | `tests/test_widgets.py` | every skin image, hover buttons, scrolling title, volume popup, window dragging |
 | `tests/test_player.py` | playlist add/remove/clear, dialogs, right-click menu, play/pause/fade, next/prev, end-of-song per mode, progress slider (follows playback, drag to seek, click jumps to the mouse), real-world MP3s (ID3 tags, garbled GBK tags incl. the reported 松田聖子 file, embedded cover, LAME header), lyrics sync, online lyrics from the lyric button (searching message, saved .lrc, not found / failed / retry, answer for a previous song ignored), cover art, drag & drop, saving on close |
 | `tests/test_tags.py` | reading tags with mutagen: GBK / Shift-JIS / UTF-8 tags marked Latin-1 (the garbled-artist bug), real Latin-1 names untouched, Big5 fallback, several artists, album artist, files without tags |
@@ -152,7 +159,7 @@ MP3 cover-art bug), if PyInstaller is missing, if a test fails, or if a built ex
 doesn't start, or if a foreign `icuuc.dll` got bundled. PyInstaller runs with a clean PATH (only
 the building Python's folders and Windows), so the result is the same from PowerShell, Git Bash
 or VS Code. Its self-check starts each exe off-screen with a short test song and
-waits until the song is in the playlist file, so it proves the program really
+waits until the song is saved in its playlist, so it proves the program really
 started, and prints how long that took. In VS Code, **Ctrl+Shift+B** runs it; **Terminal → Run Task… →
 "Build: installer (.msi)"** makes the MSI.
 
@@ -184,7 +191,7 @@ It:
 The version comes from `__version__` in `iceplayer/__init__.py` (now 2.2.0).
 **Raise it for every installer you hand out**, otherwise Windows can't tell the new
 MSI is an upgrade. The installed program keeps its playlist in
-`%LOCALAPPDATA%\IcePlayer\IceList.json`, so it survives upgrades and uninstalling.
+`%LOCALAPPDATA%\IcePlayer\IceList.db`, so it survives upgrades and uninstalling.
 
 For scripts only, the wizard can be skipped (silent install / uninstall, from an
 admin terminal):
@@ -199,7 +206,7 @@ msiexec /x dist\IcePlayer-2.1.2.msi /qn
 `python build.py --onefile` writes `dist/IcePlayer-<version>-portable.exe` (~52 MB):
 **one file, nothing else needed**. Put it anywhere (a USB stick works too) and
 double-click it: no installation, no admin rights, nothing written to the registry.
-The playlist is saved as `IceList.json` next to the exe; delete both to remove it.
+The playlist is saved as `IceList.db` next to the exe; delete both to remove it.
 
 How it works, and what it costs compared with the folder version:
 
@@ -266,11 +273,12 @@ iceplayer/core/         business layer (no widgets; talks to the windows only th
   library.py            SongLibrary: the playlist, current song, missing-file marks
   playback.py           PlaybackController: QMediaPlayer, play / fade-out pause / seek / volume
   lyric_service.py      LyricService: local lyrics, online search, the lyric bar's text
-  search.py             SearchIndex: searching the playlist (names, tags, lyrics)
+  search.py             SearchIndex: song tags/lyrics, background check, searching the playlist
+  database.py           SongDatabase: the local SQLite file (playlist, settings, song info)
   lrc.py                LRC parsing, reading and writing
   lrclib.py             lrclib.net search
   update_check.py       asks GitHub for the latest release (About box update button)
-  playlist.py           play-mode logic, saving IceList.json
+  playlist.py           play-mode logic, reading the old IceList.json
   tags.py               title/artist/album via mutagen, repairs old GBK/Shift-JIS tags
 iceplayer/ui/           interface layer: one module per window, only display + forwarding
   main_window.py        main window

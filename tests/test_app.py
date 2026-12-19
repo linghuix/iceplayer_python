@@ -28,7 +28,6 @@ How to run
 ----------
     python -m pytest tests/test_app.py -v
 """
-import json
 import os
 import subprocess
 import sys
@@ -37,7 +36,7 @@ import uuid
 
 import pytest
 
-from conftest import ROOT, process, wait_until
+from conftest import ROOT, process, saved_state, wait_until
 from iceplayer import app as app_mod
 
 
@@ -251,19 +250,25 @@ def launch_env(tmp_path):
 def test_run_py_end_to_end(launch_env, songs, tmp_path):
     """The whole real-life sequence with two real programs:
 
-    1. ``run.py alpha.wav`` starts, adds the song and saves it to IceList.json.
+    1. ``run.py alpha.wav`` starts, adds the song and saves it (in IceList.db).
     2. ``run.py gamma.wav`` (second launch) exits with code 0 after handing over its file.
-    3. The first program is still running and now has both songs in IceList.json.
+    3. The first program is still running and now has both songs saved.
     """
     state = tmp_path / "IceList.json"
+
+    def saved_files():
+        try:
+            return (saved_state(state) or {}).get("files")
+        except Exception:          # the other program may be writing right now
+            return None
     first = subprocess.Popen([sys.executable, "run.py", songs[0]], cwd=ROOT, env=launch_env,
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         deadline = time.monotonic() + 30
-        while not state.exists() and time.monotonic() < deadline:  # written when the song is added
+        while saved_files() is None and time.monotonic() < deadline:  # saved when the song is added
             assert first.poll() is None, "first instance exited early"
             time.sleep(0.2)
-        assert json.loads(state.read_text(encoding="utf-8"))["files"] == [songs[0]]
+        assert saved_files() == [songs[0]]
 
         second = subprocess.run([sys.executable, "run.py", songs[2]], cwd=ROOT, env=launch_env,
                                 capture_output=True, timeout=30)
@@ -272,10 +277,10 @@ def test_run_py_end_to_end(launch_env, songs, tmp_path):
 
         deadline = time.monotonic() + 10
         while time.monotonic() < deadline:
-            if json.loads(state.read_text(encoding="utf-8"))["files"] == [songs[0], songs[2]]:
+            if saved_files() == [songs[0], songs[2]]:
                 break
             time.sleep(0.2)
-        assert json.loads(state.read_text(encoding="utf-8"))["files"] == [songs[0], songs[2]]
+        assert saved_files() == [songs[0], songs[2]]
     finally:
         first.kill()
         first.wait(10)

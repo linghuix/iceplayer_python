@@ -415,6 +415,19 @@ def test_build_label_marks_uncommitted_builds(monkeypatch, porcelain, expected):
     assert build.build_label() == f"{build.app_version()}{expected}"
 
 
+def test_saved_paths_reads_the_players_database(qapp, tmp_path):
+    """The exe self-check waits for the test song in the player's saved playlist."""
+    from iceplayer.core.controller import PlayerController
+    state = tmp_path / "IceList.json"
+    assert build._saved_paths(state) == []                   # nothing yet
+    song = str(tmp_path / "smoke test song.wav")
+    build._write_test_song(Path(song))
+    controller = PlayerController(state)
+    controller.open_and_play(song)
+    assert build._saved_paths(state) == [song]
+    controller.shutdown()
+
+
 def test_write_test_song(tmp_path):
     """The smoke test's song is a valid WAV file of the requested length."""
     import wave

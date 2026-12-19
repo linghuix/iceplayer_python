@@ -256,6 +256,9 @@ def test_double_click_status_column_also_plays(player, songs):
 def test_double_click_missing_file_marks_invalid(player, songs):
     """Double-clicking a song whose file was deleted shows 失效 and plays nothing."""
     player.add_files(songs)
+    # The background check reads the new songs' tags; Windows can't delete a file
+    # while it is open, so wait for it to finish first.
+    assert wait_until(lambda: not player.controller.search_index.is_reading())
     Path(songs[0]).unlink()            # delete the file after it was added
     _double_click_row(player, 0)
     process(200)

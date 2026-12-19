@@ -5,7 +5,9 @@ What is checked:
 
 * matching: case, several words, tags vs file name, highlight ranges, lyric snippets;
 * ``SearchIndex``: ranking, playlist order, lyrics (also ones downloaded later),
-  removed songs, indexing a few songs at a time;
+  removed songs, the background check (one listing per folder: missing files, only
+  changed files read again, lyrics added / changed / deleted), the song database
+  (filled from it without reading files, changes saved to it);
 * ``play_path``: plays the playlist row (next/previous continue through the playlist),
   missing files, starting at a lyric line;
 * the box: lined up with the logo's bar, tucked under the logo;
@@ -23,6 +25,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
 
 from conftest import make_mp3, process, wait_until
+from iceplayer.core.database import SongDatabase
 from iceplayer.core.search import (SearchIndex, SongEntry, find_spans, lyric_snippet,
                                    match_lyrics, match_song, terms_of)
 from iceplayer.core.library import SongLibrary
@@ -133,7 +136,7 @@ def test_search_never_reads_files(qapp, tagged, monkeypatch):
 
     def no_disk(*_args):
         raise AssertionError("search touched the disk")
-    for name in ("read_tags", "load_lrc_for", "_lrc_stamp"):
+    for name in ("read_tags", "load_lrc_for", "_list_folder"):
         monkeypatch.setattr(search, name, no_disk)
     index = SearchIndex(library_with(tagged))
     assert [Path(hit.path).stem for hit in index.search("晚风").songs] == ["夏夜晚风 - 示例歌手"]
@@ -172,7 +175,7 @@ def test_lyrics_downloaded_later_are_found(qapp, tagged):
     lrc.write_text("[00:05.00]满天星光\n", encoding="utf-8")
     later = time.time() + 5
     os.utime(lrc, (later, later))
-    index.refresh(check_lyrics=True)                  # the results page does this when it opens
+    index.refresh()                                   # the results page does this when it opens
     assert wait_until(lambda: not index.is_reading())
     assert [hit.time_ms for hit in index.search("星光").lyrics] == [5000]
 
@@ -193,6 +196,88 @@ def test_stop_ends_the_reader(qapp, tagged, monkeypatch):
     index.refresh()
     index.stop()
     assert wait_until(lambda: not index.is_reading(), 1000)
+
+
+def count_reads(monkeypatch):
+    """Count the songs whose tags are read (the slow part on a network drive)."""
+    from iceplayer.core import search
+    real, reads = search.read_tags, []
+    monkeypatch.setattr(search, "read_tags", lambda path: (reads.append(path), real(path))[1])
+    return reads
+
+
+def test_unchanged_songs_are_not_read_again(qapp, tagged, monkeypatch):
+    index = indexed(tagged)
+    reads = count_reads(monkeypatch)
+    index.index_all()
+    assert reads == []
+
+
+def test_changed_song_is_read_again(qapp, tagged, monkeypatch):
+    from conftest import make_mp3
+    index = indexed(tagged)
+    reads = count_reads(monkeypatch)
+    make_mp3(Path(tagged[2]), 1.5, title="Evening", artist="Light Orchestra", album="Twilight")
+    later = time.time() + 5
+    os.utime(tagged[2], (later, later))
+    index.index_all()
+    assert reads == [tagged[2]]
+    assert index.search("Twilight").songs and not index.search("Dusk").songs
+
+
+def test_deleted_lyrics_are_forgotten(qapp, tagged):
+    index = indexed(tagged)
+    assert index.search("潮水").lyrics
+    Path(tagged[3]).with_suffix(".lrc").unlink()
+    index.index_all()
+    assert index.search("潮水").lyrics == []
+
+
+def test_missing_songs_are_reported_once_per_folder(qapp, tagged, tmp_path):
+    gone = [str(tmp_path / "gone 1.mp3"), str(tmp_path / "elsewhere" / "gone 2.mp3")]
+    index = SearchIndex(library_with(tagged + gone))
+    found = []
+    index.missing_found.connect(found.append)
+    index.index_all()
+    assert found == [[gone[0]], [gone[1]]]        # its folder doesn't exist at all
+
+
+def test_one_listing_per_folder(qapp, tagged, monkeypatch):
+    """The check asks the drive once per folder, not once per song."""
+    from iceplayer.core import search
+    real, listed = search._list_folder, []
+    monkeypatch.setattr(search, "_list_folder", lambda folder: (listed.append(folder), real(folder))[1])
+    indexed(tagged)
+    assert listed == [str(Path(tagged[0]).parent)]
+
+
+def test_database_fills_the_index_without_reading_files(qapp, tagged, tmp_path, monkeypatch):
+    """The next start finds tags and lyrics at once, from the database."""
+    database = SongDatabase(tmp_path / "IceList.db")
+    first = SearchIndex(library_with(tagged), database)
+    first.index_all()
+    from iceplayer.core import search
+
+    def no_disk(*_args):
+        raise AssertionError("read a file")
+    for name in ("read_tags", "load_lrc_for", "_list_folder"):
+        monkeypatch.setattr(search, name, no_disk)
+    again = SearchIndex(library_with(tagged), SongDatabase(tmp_path / "IceList.db"))
+    assert again.search("Dusk").songs                  # album tag
+    assert [hit.time_ms for hit in again.search("晚风吹").lyrics] == [72_000]
+    assert again.tags_for(tagged[1]).artist == "示例歌手"
+    assert again.tags_for(str(tmp_path / "never read.mp3")) is None
+
+
+def test_database_entries_are_checked_too(qapp, tagged, tmp_path, monkeypatch):
+    """Stored information is used, but a song changed since is still read again."""
+    database = SongDatabase(tmp_path / "IceList.db")
+    SearchIndex(library_with(tagged), database).index_all()
+    later = time.time() + 5
+    os.utime(tagged[0], (later, later))
+    reads = count_reads(monkeypatch)
+    SearchIndex(library_with(tagged), database).index_all()
+    assert reads == [tagged[0]]
 
 
 def test_missing_file_is_still_found_by_name(qapp, tmp_path):
@@ -412,6 +497,7 @@ def test_missing_song_result_is_marked_and_does_not_stop_the_song(player, songs,
     assert player.play_index(0)
     missing = tmp_path / "missing - song.wav"
     player.add_files([str(missing)])
+    assert wait_until(lambda: player.controller.library.is_invalid(3))   # background check
     panel = type_query(player, "missing")
     assert panel.page.list.item(0, 1).data(MARK_ROLE)[0] == INVALID
     assert not panel.play_selected()

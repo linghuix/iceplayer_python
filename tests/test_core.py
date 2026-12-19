@@ -24,12 +24,12 @@ How to run
 ----------
     python -m pytest tests/test_core.py -v
 """
-import json
+import time
 from pathlib import Path
 
 import pytest
 
-from conftest import make_mp3, make_wav, process, wait_until
+from conftest import make_mp3, make_wav, process, saved_state, wait_until
 from iceplayer.core import lyric_service as ls
 from iceplayer.core.controller import PlayerController, SongInfo, cover_file_for
 from iceplayer.core.library import SongLibrary, audio_files_in
@@ -54,15 +54,16 @@ def record(signal):
 
 # =============================================================== 1. SongLibrary
 def test_library_add_skips_duplicates_and_marks_missing(qapp, songs, tmp_path):
-    """Input: 3 songs, one of them twice, plus a missing file. Expected: 4 rows, one
-    songs_added signal, and the missing file marked 失效."""
+    """Input: 3 songs, one of them twice, plus a missing file. Expected: 4 rows and one
+    songs_added signal. The files aren't checked here (that is slow on network drives;
+    the controller's background check marks missing ones)."""
     lib = SongLibrary()
     added, invalid = record(lib.songs_added), record(lib.invalid_changed)
     missing = str(tmp_path / "gone.mp3")
     assert lib.add(songs + [songs[0], missing]) == songs + [missing]
     assert lib.files == songs + [missing] and len(lib) == 4
     assert added == [(0, songs + [missing])]
-    assert invalid == [(3, True)] and lib.is_invalid(3) and not lib.is_invalid(0)
+    assert invalid == [] and not lib.is_invalid(3)
     assert lib.add([songs[1]]) == [] and len(added) == 1     # nothing new: no signal
 
 
@@ -305,18 +306,74 @@ def test_late_answer_for_another_song_is_ignored(qapp, songs):
 
 # =============================================================== 5. PlayerController
 def test_controller_saves_and_restores_state(qapp, songs, tmp_path):
-    """Playlist, volume and mode are saved, and a new controller restores them; start-up
-    itself writes nothing."""
+    """Playlist, volume and mode are saved in the database, and a new controller
+    restores them; start-up itself saves nothing, and no IceList.json is written."""
     state = tmp_path / "s.json"
     c = PlayerController(state)
-    assert not state.exists()                       # nothing written while starting
+    assert saved_state(state) is None               # nothing saved while starting
     c.add_files(songs)
     c.set_volume(35)
     c.set_mode(PlayMode.RANDOM)
     c.save_state()
-    assert json.loads(state.read_text(encoding="utf-8")) == {"files": songs, "volume": 35, "mode": 3}
+    assert saved_state(state) == {"files": songs, "volume": 35, "mode": 3}
+    assert not state.exists()
     c2 = PlayerController(state)
     assert c2.library.files == songs and c2.volume() == 35 and c2.play_mode == PlayMode.RANDOM
+
+
+def test_first_start_imports_the_old_playlist_file_once(qapp, songs, tmp_path):
+    """The first start fills the database from IceList.json, which stays as it is; later
+    starts use the database (a changed IceList.json is ignored)."""
+    import json
+    state = tmp_path / "IceList.json"
+    old = json.dumps({"files": songs, "volume": 40, "mode": 1})
+    state.write_text(old, encoding="utf-8")
+    c = PlayerController(state)
+    assert c.library.files == songs and c.volume() == 40
+    assert saved_state(state) == {"files": songs, "volume": 40, "mode": 1}
+    assert state.read_text(encoding="utf-8") == old
+    c.shutdown()
+    state.write_text(json.dumps({"files": [], "volume": 5, "mode": 0}), encoding="utf-8")
+    c2 = PlayerController(state)
+    assert c2.library.files == songs and c2.volume() == 40
+    c2.shutdown()
+
+
+def test_start_up_never_waits_for_the_music_files(qapp, songs, tmp_path, monkeypatch):
+    """Reading a song can take 0.3 s on a network drive: start-up doesn't read or check
+    any song; the background check marks a missing one 失效 a moment later."""
+    from iceplayer.core import search
+    state = tmp_path / "s.json"
+    c = PlayerController(state)
+    gone = str(tmp_path / "gone.wav")
+    c.add_files(songs + [gone])
+    c.shutdown()
+    real = search.read_tags
+    monkeypatch.setattr(search, "read_tags", lambda path: (time.sleep(0.3), real(path))[1])
+    monkeypatch.setattr(search, "_list_folder", lambda folder, real=search._list_folder:
+                        (time.sleep(0.3), real(folder))[1])
+    started = time.perf_counter()
+    c2 = PlayerController(state)
+    assert time.perf_counter() - started < 0.25
+    assert c2.library.files == songs + [gone] and not c2.library.is_invalid(3)
+    assert wait_until(lambda: c2.library.is_invalid(3))
+    assert not any(c2.library.is_invalid(row) for row in range(3))
+    c2.shutdown()
+
+
+def test_playing_uses_the_stored_tags(qapp, tmp_path, monkeypatch):
+    """Changing songs doesn't read the tags again when the database has them."""
+    from iceplayer.core import controller as controller_mod
+    song = str(make_mp3(tmp_path / "x.mp3", 1.0, title="Stored Title", artist="Stored Artist"))
+    c = PlayerController(tmp_path / "s.json")
+    c.add_files([song])
+    c.search_index.index_all()
+    monkeypatch.setattr(controller_mod, "read_tags", lambda path: pytest.fail("read the tags again"))
+    infos = record(c.song_info_changed)
+    assert c.play_index(0)
+    assert wait_until(lambda: infos)
+    assert infos[-1].title == "Stored Title" and infos[-1].artist == "Stored Artist"
+    c.shutdown()
 
 
 def test_controller_mode_signal(qapp, tmp_path):

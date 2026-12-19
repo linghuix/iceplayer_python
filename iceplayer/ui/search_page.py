@@ -639,7 +639,7 @@ class SearchPanel(QObject):
         self._saved = (self.table.verticalScrollBar().value(),
                        [index.row() for index in self.table.selectionModel().selectedRows()])
         self._played = False
-        self.controller.search_index.refresh(check_lyrics=True)   # lyrics may have been downloaded
+        self.controller.search_index.refresh()   # lyrics may have been downloaded since
         self.page.tab = 0
         self.page.show()
         self.page.raise_()

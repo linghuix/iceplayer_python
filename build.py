@@ -13,7 +13,7 @@ Result: ``dist/IcePlayer/IcePlayer.exe`` (folder version: the exe needs the
 ``_internal`` folder next to it; this is what the MSI installs). With ``--onefile``
 also ``dist/IcePlayer-<version>-portable.exe``: ONE file, nothing else needed — it
 unpacks itself to a temporary folder at each start. Both save the playlist
-(IceList.json) next to the exe.
+(IceList.db) next to the exe.
 
 Steps:
 1. Check the environment: PySide6 is importable and not 6.8.x (that Qt can't play
@@ -22,9 +22,9 @@ Steps:
 2. Run the test suite (``python -m pytest -q``) unless ``--skip-tests``.
 3. Run PyInstaller on ``IcePlayer.spec`` (folder version).
 4. Smoke-test it: the skin images are bundled, and the exe really starts — it is
-   given a short test song and must add it to its playlist file (off-screen, with
+   given a short test song and must save it in its playlist (off-screen, with
    a temporary playlist and a private single-instance name, so your real
-   IceList.json and any running player are not touched). Prints the start-up time.
+   playlist and any running player are not touched). Prints the start-up time.
 5. ``--onefile``: run PyInstaller on ``IcePlayer-onefile.spec``, smoke-test that exe
    the same way, and copy it to ``dist/IcePlayer-<version>-portable.exe``.
 6. Optionally zip the folder (``--zip``) and/or wrap it in a Windows installer
@@ -36,6 +36,7 @@ import argparse
 import os
 import re
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -261,7 +262,7 @@ def smoke_test(exe: Path = EXE, timeout: float = 60.0) -> float:
         started = time.monotonic()
         proc = subprocess.Popen([str(exe), str(song)], cwd=exe.parent, env=env)
         try:
-            while not (state.is_file() and song.name in state.read_text(encoding="utf-8", errors="replace")):
+            while str(song) not in _saved_paths(state):
                 if proc.poll() is not None:
                     raise BuildError(f"{exe.name} exited during start-up (code {proc.returncode}).")
                 if time.monotonic() - started > timeout:
@@ -275,6 +276,30 @@ def smoke_test(exe: Path = EXE, timeout: float = 60.0) -> float:
             return seconds
         finally:
             _stop_process_tree(proc)
+
+
+def _saved_paths(state: Path) -> list[str]:
+    """The songs a running IcePlayer has saved in its playlist.
+
+    Args:
+        state: Its ``ICEPLAYER_STATE`` file; the playlist is in the database next to
+               it (same name, ``.db``), see ``iceplayer/core/database.py``.
+
+    Returns:
+        The saved song paths, or [] if nothing is saved yet (or the file is busy).
+    """
+    database = state.with_suffix(".db")
+    if not database.is_file():
+        return []
+    try:
+        conn = sqlite3.connect(str(database), timeout=1)
+        try:
+            return [row[0] for row in conn.execute(
+                "SELECT s.path FROM playlist_items i JOIN songs s ON s.id = i.song_id")]
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        return []
 
 
 def _stop_process_tree(proc: subprocess.Popen):
