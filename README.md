@@ -1,8 +1,8 @@
 <h1 align="center">IcePlayer 冰点播放器</h1>
 
 <p align="center">
-  简洁 舒适 · 享受纯正的音乐<br>
-  A small, good-looking music player for Windows — with desktop lyrics, lyric download and search.
+  简洁纯粹，只为音乐<br>
+  A clean, simple app just for music
 </p>
 
 <p align="center">
@@ -15,15 +15,10 @@
 
 ## Features
 
-- **Plays your music** — mp3, flac, wav, ogg, m4a, aac, wma and opus. Drag songs or whole folders onto the window to add them.
-- **Four play modes** — 单曲播放, 列表循环, 单曲循环 and 随机播放. Pausing fades the music out gently.
-- **Desktop lyrics** — a lyric bar that floats over your other windows and follows the song line by line.
-- **Lyrics for every song** — songs without lyrics get them online automatically, and they are kept for next time, even offline.
-- **Search** — type a song, singer, album or a line of the lyrics in the box next to the logo (or press **Ctrl+F**) and press **Enter**. Pick a lyric result and the song starts right at that line.
-- **Covers and song info** — title, singer and album are shown for every song, including old Chinese and Japanese files that other players show as garbled text.
-- **Mini mode** — shrink the player to a small round button that stays out of your way; right-click it for everything you need.
-- **Fast with big or network music folders** — opens instantly and remembers your playlist, volume and play mode.
-- **Stays up to date** — click the logo and **检查更新** tells you when a new version is out.
+- **Minimalist** — a clean, simple app for your local music.
+- **Plays your music** — drag songs or whole folders onto the window to add them. Supports mp3, flac, wav, ogg, m4a, aac, wma and opus.
+- **Lyrics** — songs without lyrics get them online automatically.
+- **Mini mode** — shrinks to a small button that stays out of your way; right-click it for everything you need.
 
 ## Screenshots
 
