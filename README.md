@@ -34,6 +34,12 @@
 
 </table>
 
+## TODO
+
+- [ ] **Word-by-word lyrics** — the lyric bar highlights each word as it is sung, karaoke-style.
+- [ ] **Online song search** — find and play songs online, not only from your own folders.
+- [ ] **Singing practice** — sing along and see how well you match the song.
+
 ## Download
 
 Get the installer or the portable version (one exe, no installation) from
