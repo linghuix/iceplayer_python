@@ -5,9 +5,10 @@ It owns and coordinates the business services:
 * ``library``  (``SongLibrary``)        the playlist and the current song;
 * ``playback`` (``PlaybackController``) audio;
 * ``lyrics``   (``LyricService``)       lyrics and the online search;
+* ``search_index`` (``SearchIndex``)  searching the playlist (titles, tags, lyrics);
 
 plus the play mode and saving the state file. Windows call its methods (``play_index``,
-``next``, ``toggle`` ...) and redraw themselves from its signals and those of
+``play_path``, ``next``, ``toggle`` ...) and redraw themselves from its signals and those of
 ``library`` / ``lyrics``. Nothing here knows about windows or widgets.
 """
 from dataclasses import dataclass
@@ -21,6 +22,7 @@ from .library import SongLibrary, audio_files_in
 from .lyric_service import LyricService
 from .playback import PlaybackController
 from .playlist import PlayMode, load_state, next_index, previous_index, save_state
+from .search import SearchIndex, SearchResults
 from .tags import Tags, read_tags
 
 UNKNOWN_ARTIST = "未知音乐家"
@@ -74,7 +76,7 @@ class PlayerController(QObject):
         volume_changed(int):    new volume 0-100.
 
     Attributes:
-        library / playback / lyrics: the services (windows may read them and connect
+        library / playback / lyrics / search_index: the services (windows may read them and connect
                                      to their signals, but change them only through
                                      this controller's methods).
         play_mode (PlayMode):   active play mode.
@@ -103,16 +105,19 @@ class PlayerController(QObject):
         self.play_mode = PlayMode.SINGLE
         self._ready = False
         self._file_tags = Tags()     # current song's tags read by mutagen
+        self._pending_seek = None    # play_path's start position, until the song is loaded
 
         self.library = SongLibrary(self)
         self.playback = PlaybackController(self)
         self.lyrics = LyricService(self.playback.position, self.playback.duration, self)
+        self.search_index = SearchIndex(self.library, self)
 
         playback = self.playback
         playback.playing_changed.connect(self.playing_changed)
         playback.position_changed.connect(self.position_changed)
         playback.position_changed.connect(self.lyrics.update_position)
         playback.duration_changed.connect(self.duration_changed)
+        playback.loaded.connect(self._apply_pending_seek)
         playback.volume_changed.connect(self.volume_changed)
         playback.ended.connect(self._on_ended)
         playback.invalid.connect(lambda: self.library.mark_invalid(self.library.current_index))
@@ -198,6 +203,7 @@ class PlayerController(QObject):
         if not Path(path).is_file():
             self.library.mark_invalid(row)
             return False
+        self._pending_seek = None
         self.library.mark_invalid(row, False)
         self.library.set_current(row)
         self.playback.load(path)
@@ -205,6 +211,53 @@ class PlayerController(QObject):
         self.lyrics.load_song(path)
         self.song_started.emit(row, path)
         return True
+
+    def play_path(self, path: str, position_ms: int | None = None) -> bool:
+        """Play a song of the playlist chosen by path (a search result).
+
+        The song becomes the current playlist row, exactly as if its row had been
+        double-clicked, so previous / next / the automatic next song continue through
+        the whole playlist from there.
+
+        Args:
+            path:        Song path; it must be in the playlist.
+            position_ms: Start here instead of at the beginning (a lyric line). If the
+                         song is already loaded it just jumps there (and plays).
+
+        Returns:
+            True if the song is playing. False if the path isn't in the playlist or the
+            file is missing (then the row is marked 失效 and nothing changes).
+        """
+        row = self.library.index_of(path)
+        if row < 0:
+            return False
+        if (position_ms is not None and row == self.library.current_index
+                and self.playback.has_source() and Path(path).is_file()):
+            self.seek(position_ms, resume=True)
+            return True
+        if not self.play_index(row):
+            return False
+        if position_ms is not None:
+            self._pending_seek = position_ms     # applied once the song has loaded
+        return True
+
+    def _apply_pending_seek(self):
+        """The new song has loaded: jump to the position ``play_path`` asked for (a seek
+        before this point is lost when loading completes)."""
+        if self._pending_seek is not None:
+            position, self._pending_seek = self._pending_seek, None
+            self.playback.seek(position)
+
+    def search(self, query: str) -> SearchResults:
+        """Search the playlist (see ``SearchIndex.search``); playback is not affected.
+
+        Args:
+            query: Text typed in the search box.
+
+        Returns:
+            ``SearchResults`` with matching songs and lyric lines, by path.
+        """
+        return self.search_index.search(query)
 
     def _play_from(self, choose_row):
         """Play the first playable song chosen by ``choose_row``, skipping missing files.
@@ -301,6 +354,7 @@ class PlayerController(QObject):
     def shutdown(self):
         """Save and stop (called when the main window closes)."""
         self.save_state()
+        self.search_index.stop()
         self.unload()
 
     # ------------------------------------------------------------ media events

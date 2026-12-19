@@ -34,6 +34,16 @@ python run.py "D:/Music/song.mp3"
   to jump there, or drag the knob; playback moves when you release the mouse.
 - Play/pause (pause fades out the volume), previous/next, volume popup, play-mode
   menu: 单曲播放 / 列表循环 / 单曲循环 / 随机播放. Space toggles play/pause.
+- Search (the light-blue box next to the logo, or **Ctrl+F**): finds songs in the
+  playlist by file name, title, artist or album, and lines inside their lyrics.
+  Press **Enter** to search (typing alone does nothing, so it never lags). The
+  results page covers the playlist (tabs 歌曲 / 歌词); double-click or Enter again plays a
+  result — a lyric result starts at that line — and previous/next then continue
+  through the playlist from that song. Searching never interrupts what is playing.
+  "‹ 返回歌单" or Esc closes the page: after playing, the playlist shows the playing
+  song; otherwise it is exactly as before. Tags and lyrics are read in a background
+  thread, so a slow (network) drive never freezes the window; results fill in as
+  they arrive. Pictures: `docs/search-*.png`.
 - Playlist: double-click to play, right-click to add songs or a folder, remove one
   song or all. Drag files or folders onto the window. Missing files show "失效".
   Supports mp3, flac, wav, ogg, m4a, aac, wma, opus.
@@ -101,7 +111,7 @@ python run.py "D:/Music/song.mp3"
 
 ```bash
 pip install -r requirements-dev.txt
-python -m pytest            # 531 tests, about 90 s
+python -m pytest            # 573 tests, about 100 s
 python -m pytest tests/test_lyrics.py -v    # one file, verbose
 ```
 
@@ -117,6 +127,7 @@ your real `IceList.json` and never talk to a player you have open.
 | `tests/test_player.py` | playlist add/remove/clear, dialogs, right-click menu, play/pause/fade, next/prev, end-of-song per mode, progress slider (follows playback, drag to seek, click jumps to the mouse), real-world MP3s (ID3 tags, garbled GBK tags incl. the reported 松田聖子 file, embedded cover, LAME header), lyrics sync, online lyrics from the lyric button (searching message, saved .lrc, not found / failed / retry, answer for a previous song ignored), cover art, drag & drop, saving on close |
 | `tests/test_tags.py` | reading tags with mutagen: GBK / Shift-JIS / UTF-8 tags marked Latin-1 (the garbled-artist bug), real Latin-1 names untouched, Big5 fallback, several artists, album artist, files without tags |
 | `tests/test_core.py` | the business layer without any window: SongLibrary, PlaybackController (fade-out, silent while paused), LyricService (search rules), PlayerController (state, play modes, SongInfo), the GitHub update check |
+| `tests/test_search.py` | matching (case, several words, tags, lyric snippets), the search index, `play_path` (playlist order afterwards, starting at a lyric line), the box lining up with the logo at 100/125/150 % scaling, the results page (typing, Enter, Esc restores the playlist, back to the playing song, playlist changes, 失效, mini mode, Ctrl+F) |
 | `tests/test_architecture.py` | module boundaries: core/ never imports the interface, side windows don't depend on the main window |
 | `tests/test_mini.py` | about dialog (version, update button, fresh on every opening), mini window buttons and menu, syncing with the main window |
 | `tests/test_app.py` | single-instance handoff from a second process, where the playlist is saved, the real `run.py` / `python -m iceplayer` launchers |
@@ -245,6 +256,7 @@ build.py                build IcePlayer.exe (PyInstaller, see "Build IcePlayer.e
 msi.py                  turn dist/IcePlayer into the .msi installer (used by build.py --msi)
 .github/workflows/release.yml   build MSI + portable exe and publish a GitHub Release on tag push
 docs/screenshot.png     README picture; docs/make_screenshot.py regenerates it
+docs/search-*.png       search pictures; docs/make_search_screenshot.py regenerates them
 IcePlayer.spec          PyInstaller recipe: folder version (used by the MSI)
 IcePlayer-onefile.spec  PyInstaller recipe: single-file portable exe (build.py --onefile)
 run.py                  launcher
@@ -254,6 +266,7 @@ iceplayer/core/         business layer (no widgets; talks to the windows only th
   library.py            SongLibrary: the playlist, current song, missing-file marks
   playback.py           PlaybackController: QMediaPlayer, play / fade-out pause / seek / volume
   lyric_service.py      LyricService: local lyrics, online search, the lyric bar's text
+  search.py             SearchIndex: searching the playlist (names, tags, lyrics)
   lrc.py                LRC parsing, reading and writing
   lrclib.py             lrclib.net search
   update_check.py       asks GitHub for the latest release (About box update button)
@@ -264,6 +277,7 @@ iceplayer/ui/           interface layer: one module per window, only display + f
   mini_window.py        mini window
   lyric_window.py       desktop lyric bar
   about_dialog.py       about box
+  search_page.py        search box next to the logo + results page
   widgets.py            hover buttons, scrolling label, seek slider, volume button, dragging
 iceplayer/resources/    skin images (from the original IcePlayer, see Credits)
 docs/design-docs/architecture.md   module responsibilities, interfaces and data-flow diagrams
