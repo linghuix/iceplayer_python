@@ -136,13 +136,13 @@ Double-clicking it opens a setup wizard: **Welcome** → **install folder** (def
 
 It installs for all users (one admin prompt), adds Start-menu and desktop shortcuts, appears in **Settings → Apps**, replaces an older version and refuses to install over a newer one. It records its folder in `HKLM\Software\IcePlayer\InstallDir` (removed on uninstall) so the next update offers the same folder; versions up to 2.2.1 didn't, so updating one installed elsewhere needs the folder chosen once.
 
-The version comes from `__version__` in `iceplayer/__init__.py` (now 2.2.1). **Raise it for every installer you hand out**, otherwise Windows can't tell the new MSI is an upgrade.
+The version comes from `__version__` in `iceplayer/__init__.py` (now 2.2.2). **Raise it for every installer you hand out**, otherwise Windows can't tell the new MSI is an upgrade.
 
 Silent install / uninstall (admin terminal):
 
 ```bash
-msiexec /i dist\IcePlayer-2.2.1.msi /qn
-msiexec /x dist\IcePlayer-2.2.1.msi /qn
+msiexec /i dist\IcePlayer-2.2.2.msi /qn
+msiexec /x dist\IcePlayer-2.2.2.msi /qn
 ```
 
 </details>
@@ -156,21 +156,21 @@ Everything (Python, Qt, skin images) is packed inside. At each start it unpacks 
 
 ### Publishing a release
 
-`.github/workflows/release.yml` builds and publishes automatically. For version 2.2.1:
+`.github/workflows/release.yml` builds and publishes automatically. For version 2.2.2:
 
-1. Set `__version__ = "2.2.1"` in `iceplayer/__init__.py`, run `python -m pytest` locally (GitHub's build machines have no sound card, so the audio tests only run on your PC), and commit.
+1. Set `__version__ = "2.2.2"` in `iceplayer/__init__.py`, run `python -m pytest` locally (GitHub's build machines have no sound card, so the audio tests only run on your PC), and commit.
 2. Push the commit and a matching tag:
 
    ```bash
    git push origin master
    ```
    ```bash
-   git tag -a v2.2.1 -m "IcePlayer 2.2.1: <what changed>"
+   git tag -a v2.2.2 -m "IcePlayer 2.2.2: <what changed>"
    ```
    ```bash
-   git push origin v2.2.1
+   git push origin v2.2.2
    ```
 
-3. GitHub Actions then, on Windows: checks that the tag matches `__version__`, runs the tests that need no sound card, runs `python build.py --skip-tests --onefile --msi`, and creates the Release **v2.2.1** (notes from the tag message) with the MSI and portable exe attached (replacing them if the release exists).
+3. GitHub Actions then, on Windows: checks that the tag matches `__version__`, runs the tests that need no sound card, runs `python build.py --skip-tests --onefile --msi`, and creates the Release **v2.2.2** (notes from the tag message) with the MSI and portable exe attached (replacing them if the release exists).
 
 **Actions → Release → Run workflow** (enter a tag) re-runs it by hand, but only for tags whose commit already contains this workflow and the current `build.py`. For `v2.1.2`, which is older, attach `dist/IcePlayer-2.1.2.msi` by hand on its Release page.
